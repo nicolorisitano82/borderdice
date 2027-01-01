@@ -76,6 +76,9 @@ html = must(html, '<title>Borderdice</title>', `<title>${TITLE}</title>
   <link rel="manifest" href="manifest.webmanifest">`);
 html = must(html, '<script type="module" src="./main.js"></script>', '<script type="module" src="./main.js"></script>\n  <script>if (\'serviceWorker\' in navigator) navigator.serviceWorker.register(\'./sw.js\').catch(function () {});</script>');
 writeFileSync(join(out, 'index.html'), html);
+// the desktop app (src-tauri/) carries the same page: no service worker, its files are already on the computer
+const desktop = join(root, 'desktop');
+rmSync(desktop, { recursive: true, force: true }); cpSync(join(root, 'public'), desktop, { recursive: true }); cpSync(join(root, 'LICENSE'), join(desktop, 'LICENSE'));
 writeFileSync(join(out, 'manifest.webmanifest'), JSON.stringify({
   name: NAME, short_name: NAME, id: './', start_url: './', scope: './', description: DESC, display: 'standalone', orientation: 'any', background_color: '#0e2c35', theme_color: '#0e2c35', categories: ['games', 'board'],
   icons: [192, 512].flatMap((s) => ['any', 'maskable'].map((purpose) => ({ src: `icons/icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png', purpose }))),

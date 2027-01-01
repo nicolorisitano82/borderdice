@@ -1,23 +1,33 @@
 {
   "name": "borderdice",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "private": true,
   "description": "World conquest with dice on a new map every game: 2 to 6 players, peer-to-peer online play, computer opponents",
   "license": "MIT",
   "author": "Nicolò Risitano",
   "homepage": "https://nicolorisitano82.github.io/borderdice/",
-  "repository": { "type": "git", "url": "git+https://github.com/nicolorisitano82/borderdice.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nicolorisitano82/borderdice.git"
+  },
   "type": "module",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "postinstall": "node scripts/vendor.mjs",
     "start": "node scripts/serve.mjs",
     "preview": "npm run build && node scripts/serve.mjs docs",
     "test": "node test/game.test.js",
-    "build": "node scripts/vendor.mjs && node scripts/build.mjs"
+    "build": "node scripts/vendor.mjs && node scripts/build.mjs",
+    "desktop": "tauri build",
+    "tauri": "tauri"
   },
   "dependencies": {
     "three": "^0.170.0",
     "trystero": "0.26.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
   }
 }

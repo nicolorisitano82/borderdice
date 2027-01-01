@@ -1,0 +1,18 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Borderdice",
+  "version": "../package.json",
+  "identifier": "io.github.nicolorisitano82.borderdice",
+  "build": { "frontendDist": "../desktop", "beforeBuildCommand": "npm run build" },
+  "app": { "windows": [], "security": { "csp": null, "capabilities": [] } },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis"],
+    "category": "StrategyGame",
+    "copyright": "MIT License",
+    "homepage": "https://nicolorisitano82.github.io/borderdice/",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "minimumSystemVersion": "13.3", "signingIdentity": "-" },
+    "windows": { "nsis": { "languages": ["English", "Italian"], "installMode": "currentUser" } }
+  }
+}

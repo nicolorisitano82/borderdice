@@ -114,7 +114,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.11.0';
+const VERSION = '1.11.1';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -299,7 +299,7 @@ function setUrl(code, watch) {
 // --- waiting room ------------------------------------------------------------------------------------------
 let room = null;
 const PUBLIC_URL = 'https://nicolorisitano82.github.io/borderdice/play/';
-const pageUrl = () => (/^(localhost|127\.|\[::1\])/.test(location.host) ? PUBLIC_URL : location.origin + location.pathname);
+const pageUrl = () => (/^(127\.|\[::1\]|(tauri\.)?localhost)/.test(location.host) ? PUBLIC_URL : location.origin + location.pathname);
 const inviteUrl = () => `${pageUrl()}?room=${net.code}`;
 // a link that opens the new game form on this very map
 const copyMap = (seed, size) => navigator.clipboard?.writeText(`${pageUrl()}?${new URLSearchParams({ seed, size })}`).then(() => toast(t('seed.copied')), () => {});
@@ -706,7 +706,7 @@ async function showPrint(kind = store.get('borderdice.print') === 'treaty' ? 'tr
     const mine = printed;
     if (!mine[kind]) { await new Promise((r) => setTimeout(r, 30)); const jpeg = await P.toJpeg(await (kind === 'paper' ? P.newspaper : P.treaty)(mine.story)); mine[kind] = { jpeg, pdf: await P.toPdf(jpeg), url: URL.createObjectURL(jpeg) }; }
     if (!hold.isConnected) return; // closed, or the other one was chosen meanwhile
-    const { jpeg, pdf, url } = mine[kind], base = `borderdice-${t('pr.' + kind).toLowerCase()}-${new Date().toISOString().slice(0, 10)}`, file = new File([jpeg], `${base}.jpg`, { type: 'image/jpeg' });
+    const { jpeg, pdf, url } = mine[kind], base = `borderdice-${t('pr.' + kind).toLowerCase()}-${dayOf()}`, file = new File([jpeg], `${base}.jpg`, { type: 'image/jpeg' });
     const save = (blob, name) => { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
     const b = (key, f, cls = '') => el(`button${cls}`, { type: 'button', onclick: f }, t(key)), can = !!navigator.canShare?.({ files: [file] });
     hold.replaceChildren(el('img', { src: url, alt: `${t('pr.' + kind)}: ${mine.story.why}` }));
