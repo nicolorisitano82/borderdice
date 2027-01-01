@@ -154,3 +154,7 @@ select { appearance: none; -webkit-appearance: none; background-image: url("data
 #daily { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 28px; align-items: center; background: var(--panel); border: 1px solid var(--gold); border-radius: 14px; padding: 14px 18px; margin-bottom: 16px; }
 #daily h2, #daily p { margin: 0; } #daily .row { display: flex; flex-wrap: wrap; gap: 8px; } .trend { letter-spacing: 2px; margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 820px) { #daily { grid-template-columns: minmax(0, 1fr); } }
+/* music */
+#btnMusic { padding-inline: 11px; display: grid; place-items: center; } #btnMusic.off { color: var(--muted); }
+#musicPop { position: fixed; inset: auto; margin: 0; width: 230px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 14px; } #musicPop:popover-open { display: grid; gap: 12px; }
+@media (max-width: 820px) { #btnMusic { position: absolute; right: 0; bottom: calc(100% + 8px); } }

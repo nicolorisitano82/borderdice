@@ -8,6 +8,7 @@ import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, hol
 import { createBoard, PLAYER_COLORS, PLAYER_MARKS } from './board.js';
 import { drawMini, CONTINENT_COLORS } from './mini.js';
 import { createTable } from './table.js';
+import { createMusic } from './music.js';
 import { dayOf, numberOf, validDay, dailyConfig, dailyResult, trendText, streakOf } from './daily.js';
 
 const $ = (id) => document.getElementById(id);
@@ -90,8 +91,26 @@ function show(name) {
   for (const s of ['home', 'wait', 'game']) $(s).hidden = s !== name;
   document.body.className = document.body.className.replace(/\bat-\w+/, '') + ` at-${name}`;
   if (name === 'home') { net?.listen(true); renderResume(); if (ready) renderDaily(); requestAnimationFrame(drawPreview); mapBehind(); } else net?.listen(false);
-  layout();
+  layout(); playMusic();
 }
+// --- music: during a game; the button, its little panel and the M key -------------------------------------------------
+const music = createMusic(), sound = { on: true, vol: 40, ...store.get('borderdice.music') };
+const NOTE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>';
+function playMusic() { music.volume(sound.vol / 100); music.play(sound.on && screen === 'game'); }
+function renderMusic() {
+  const b = $('btnMusic'), name = t(sound.on ? 'mu.on' : 'mu.off', { n: sound.vol });
+  b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
+  $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
+}
+function setMusic(next) { Object.assign(sound, next); store.set('borderdice.music', sound); renderMusic(); playMusic(); }
+$('musicOn').onchange = (e) => setMusic({ on: e.target.checked });
+$('musicVol').oninput = (e) => setMusic({ vol: +e.target.value, on: true }); // moving the slider also turns it on
+$('musicPop').addEventListener('beforetoggle', (e) => {
+  if (e.newState !== 'open') return;
+  const r = $('btnMusic').getBoundingClientRect(), s = $('musicPop').style, low = r.top > innerHeight / 2;
+  s.right = `${Math.max(8, innerWidth - r.right)}px`; s.top = low ? 'auto' : `${r.bottom + 8}px`; s.bottom = low ? `${innerHeight - r.top + 8}px` : 'auto';
+});
+document.addEventListener('keydown', (e) => { if (screen === 'game' && e.key.toLowerCase() === 'm' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input:not([type=range],[type=checkbox]), textarea, select')) setMusic({ on: !sound.on }); });
 const board = createBoard($('board'), { onPick: (id) => pick(id), onHover: tip });
 
 // keep the map in the part of the screen that is free
@@ -324,6 +343,7 @@ function receive(view, ev = [], left = null) {
   else if (sel.to != null && view.phase === 'attack' && view.owner[sel.to] === view.turn) sel = {};
   for (const c of picked) if (!view.players[view.me]?.cards?.includes(c)) picked.delete(c);
   for (const e of ev) onEvent(e, view);
+  music.mood(view.phase === 'attack' ? 1 : view.phase === 'over' ? 0 : 0.35);
   if (mine(view) && !mine(before)) { say(t('n.turn')); notify(t('n.turn'), 'turn'); }
   render();
   if (view.phase === 'over' && before?.phase !== 'over') setTimeout(showResult, before ? 1400 : 0);
@@ -774,7 +794,7 @@ for (const b of document.querySelectorAll('.lang')) b.onclick = () => setLang(ge
 function translate() {
   applyStatic();
   for (const b of document.querySelectorAll('.lang')) b.textContent = getLang() === 'it' ? 'EN' : 'IT';
-  renderNick(); renderForm(); renderRooms(); renderResume(); renderDaily();
+  renderNick(); renderMusic(); renderForm(); renderRooms(); renderResume(); renderDaily();
   if (screen === 'wait') renderWait(); if (screen === 'game') render();
 }
 onLangChange(translate);
@@ -794,4 +814,4 @@ try {
   if (/^[A-Z2-9]{8}$/.test(code)) { if (net.saved()?.code === code) withNick(() => net.reopen()); else enter(code, !q.get('room')); }
 } catch (e) { console.error(e); $('relay').textContent = t('net.unavailable'); }
 if (new URLSearchParams(location.search).has('rules')) showRules();
-if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.BORDERDICE = { get G() { return G; }, get table() { return table; }, get net() { return net; }, board, pick, act }; // for tests
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.BORDERDICE = { music, get G() { return G; }, get table() { return table; }, get net() { return net; }, board, pick, act }; // for tests

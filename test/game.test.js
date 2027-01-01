@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { generateMap, clampSize, cleanSeed, validSeed, newSeed, SEED_MAX, SIZE_MAX, WORLD_KEYS, sizeFor } from '../public/map.js';
+import { rngFrom, generateMap, clampSize, cleanSeed, validSeed, newSeed, SEED_MAX, SIZE_MAX, WORLD_KEYS, sizeFor } from '../public/map.js';
 import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf, isSafe, pointsOf, eventsFor, truceOf, allied, truceBar, breakCost } from '../public/engine.js';
 import { chooseAction, autoAction, answerTruce } from '../public/ai.js';
 import { dailyConfig, dailyDice, dailyResult, numberOf, validDay, streakOf } from '../public/daily.js';
@@ -280,6 +280,21 @@ for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocke
   const s = ready(3), me = s.turn;
   for (let k = 0; k < 50 && s.turn === me; k++) apply(s, me, autoAction(viewFor(s, me), me));
   assert.notEqual(s.turn, me);
+}
+
+// --- music ---
+{
+  const { createScore, STEPS } = await import('../public/music.js'), VOICES = ['strings', 'bass', 'horn', 'flute', 'pluck', 'timpani', 'snare', 'cymbal'];
+  const song = (seed, heat) => { const s = createScore(rngFrom(seed)); return Array.from({ length: 64 }, () => s.bar(heat)); };
+  for (let seed = 1; seed <= 40; seed++) for (const heat of [0, 0.35, 1]) for (const bar of song(seed, heat)) for (const n of bar) {
+    assert.ok(VOICES.includes(n.voice) && n.step >= 0 && n.step < STEPS && n.len > 0 && n.vel > 0 && n.vel <= 1.1, JSON.stringify(n));
+    if (n.voice === 'horn' || n.voice === 'flute') assert.ok(n.note >= 50 && n.note <= 84, `the tune stays in range: ${n.note}`);
+    if (n.voice === 'bass' || n.voice === 'timpani') assert.ok(n.note >= 30 && n.note <= 60, `low notes: ${n.note}`);
+  }
+  const size = (heat) => song(7, heat).flat().length;
+  assert.ok(size(0) < size(0.35) && size(0.35) < size(1), 'more instruments in battle');
+  assert.ok(!song(7, 0).flat().some((n) => n.voice === 'snare'), 'no drums when calm');
+  assert.deepEqual(song(3, 1), song(3, 1)); assert.notDeepEqual(song(3, 1), song(4, 1));
 }
 
 // --- the challenge of the day ---
