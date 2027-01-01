@@ -16,7 +16,7 @@
 import { joinRoom, selfId } from '@trystero-p2p/nostr';
 import { schnorr } from '@noble/secp256k1';
 import { createLobby } from './lobby.js';
-import { cleanNick, validNick, uniqueNick } from './nick.js';
+import { cleanNick, validNick, uniqueNick, NICK_MAX } from './nick.js';
 import { createTable } from './table.js';
 import { validSeed, SIZE_MIN, SIZE_MAX, clampSize } from './map.js';
 import { MAX_PLAYERS, LIMITS, eventsFor } from './engine.js';
@@ -190,7 +190,8 @@ export function createNet({ on, getNick, getLang }) {
         info = { cfg: c, seats: people, you, watchers: within(d.watchers, 0, 999) ? d.watchers : 0, started: !!d.started, code, role };
         on.room(info);
         if (first && you == null && !wantWatch) on.notice('net.fullWatching');
-        if (first && you != null && people[you].name !== cleanNick(getNick())) on.notice('nick.clash', { n: cleanNick(getNick()), e: people[you].name });
+        // a suffix was added because the name was taken (any other difference is a nickname chosen for this room)
+        if (first && you != null && /-[a-z2-9]{5}$/.test(people[you].name) && people[you].name !== cleanNick(getNick()) && people[you].name.startsWith([...cleanNick(getNick())].slice(0, NICK_MAX - 6).join('') + '-')) on.notice('nick.clash', { n: cleanNick(getNick()), e: people[you].name });
         return;
       }
       case 'err': on.error(typeof d.m === 'string' && d.m.startsWith('err.') ? d.m : 'err.bad'); // then show the real position again

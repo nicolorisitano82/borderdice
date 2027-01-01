@@ -65,6 +65,20 @@ function askNick(then) {
   openDialog('nick', [head(t('nick.title')), form]);
   input.focus(); input.select();
 }
+// another name for this room only: the saved nickname stays as it is, and comes back when this is left empty
+function askRoomNick() {
+  const now = room?.seats[room.you]?.name; if (now == null) return;
+  const input = el('input', { id: 'roomNickIn', value: now === nick ? '' : now, autocomplete: 'off', spellcheck: false, placeholder: nick, maxLength: NICK_MAX * 2 }), err = el('p.note', { role: 'alert', style: 'color:var(--bad)' });
+  input.addEventListener('input', () => { err.textContent = ''; });
+  const form = el('form', { style: 'display:grid;gap:12px', onsubmit: (e) => {
+    e.preventDefault();
+    const name = cleanNick(input.value) || nick;
+    if (!validNick(name)) { err.textContent = t('nick.short'); input.focus(); return; }
+    closeDialog(); if (name !== now) net.rename(name);
+  } }, el('label', { htmlFor: 'roomNickIn', className: 'label' }, t('nick.room')), input, err, el('p.note', {}, t('nick.roomNote', { n: nick })), el('div.row', {}, el('button.primary', { type: 'submit' }, t('nick.save'))));
+  openDialog('nick', [head(t('nick.room')), form]);
+  input.focus(); input.select();
+}
 const withNick = (f) => (nick ? f() : askNick(f));
 $('nickChip').onclick = () => askNick();
 
@@ -256,7 +270,7 @@ function renderWait() {
     const s = room.seats[i];
     if (!s) return el('li.seat.free', {}, t(c.fill ? 'wait.fill' : 'wait.free'));
     const tags = [i === 0 && t('wait.hostTag'), i === room.you && t('wait.you'), !s.on && t('wait.off')].filter(Boolean).join(', ');
-    return el('li.seat', {}, mark(COLORS[i]), el('span.nm', {}, s.name, tags && el('small', {}, ` ${tags}`)), host && i > 0 && el('button', { type: 'button', 'aria-label': t('wait.kick', { n: s.name }), title: t('wait.kick', { n: s.name }), onclick: () => net.kick(i) }, '×'));
+    return el('li.seat', {}, mark(COLORS[i]), el('span.nm', {}, s.name, tags && el('small', {}, ` ${tags}`)), i === room.you && el('button', { type: 'button', onclick: askRoomNick }, t('nick.edit')), host && i > 0 && el('button', { type: 'button', 'aria-label': t('wait.kick', { n: s.name }), title: t('wait.kick', { n: s.name }), onclick: () => net.kick(i) }, '×'));
   }));
   const enough = room.seats.length > 1 || c.fill;
   $('waitStart').disabled = !enough;
@@ -539,6 +553,7 @@ function openPanel(kind) {
   if (kind === 'mission') { openDialog('mission', []); renderSecret(); }
   if (kind === 'menu') openDialog('menu', [head(`${GAME_NAME} · ${t('pan.round', { n: v.round || 1 })}`), el('div.menu', {}, open('list'), open('stats'), open('log'), open('cont'),
     el('button', { type: 'button', onclick: () => { board.fit(); closeDialog(); } }, t('pan.view')), el('button', { type: 'button', 'aria-pressed': String(contView), onclick: () => { contView = !contView; board.continents(contView); closeDialog(); } }, t('pan.contView')),
+    G.mode === 'net' && room?.you != null && el('button', { type: 'button', onclick: askRoomNick }, t('nick.room')),
     el('button', { type: 'button', onclick: showRules }, t('ui.rules')), el('button', { type: 'button', onclick: () => setHc(!document.body.classList.contains('hc')) }, t('pan.hc')),
     el('button', { type: 'button', 'aria-pressed': String(!store.get('borderdice.still')), onclick: () => { setStill(!store.get('borderdice.still')); closeDialog(); } }, t(store.get('borderdice.still') ? 'pan.animOn' : 'pan.animOff')),
     el('button', { type: 'button', onclick: () => { setLang(getLang() === 'it' ? 'en' : 'it'); closeDialog(); } }, getLang() === 'it' ? 'English' : 'Italiano'), el('button.danger', { type: 'button', onclick: askLeave }, t('pan.leave'))), seedLine(v)]);
