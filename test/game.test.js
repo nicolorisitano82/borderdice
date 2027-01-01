@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { generateMap, clampSize, cleanSeed, validSeed, newSeed, SEED_MAX, SIZE_MAX, WORLD_KEYS, sizeFor } from '../public/map.js';
 import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf, isSafe, pointsOf, eventsFor, truceOf, allied, truceBar, breakCost } from '../public/engine.js';
 import { chooseAction, autoAction, answerTruce } from '../public/ai.js';
+import { dailyConfig, dailyDice, dailyResult, numberOf, validDay, streakOf } from '../public/daily.js';
 import { cleanNick, validNick, uniqueNick } from '../public/nick.js';
 import { parseAnnouncement } from '../public/lobby.js';
 
@@ -279,6 +280,26 @@ for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocke
   const s = ready(3), me = s.turn;
   for (let k = 0; k < 50 && s.turn === me; k++) apply(s, me, autoAction(viewFor(s, me), me));
   assert.notEqual(s.turn, me);
+}
+
+// --- the challenge of the day ---
+{
+  const dayAfter = (k) => new Date(Date.UTC(2027, 0, 1 + k)).toISOString().slice(0, 10);
+  assert.equal(numberOf('2027-01-01'), 1); assert.equal(numberOf('2028-01-01'), 366); assert.ok(!validDay('2026-12-31') && !validDay('x') && validDay('2027-05-09'));
+  const play = (day) => {
+    const c = dailyConfig(day), s = newGame({ ...c, players: [{ kind: 'human', level: 4 }, ...c.foes] }, dailyDice(day, 'start'));
+    while (s.phase !== 'over' && s.players[0].alive) apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, dailyDice(day, s.seq, 'mind')), dailyDice(day, s.seq));
+    return [s, dailyResult(s), c];
+  };
+  for (let k = 0; k < 14; k++) {
+    const day = dayAfter(k), [s, r, c] = play(day), again = JSON.parse(JSON.stringify(dailyConfig(day)));
+    assert.deepEqual(again, c, 'the same for everybody'); assert.equal(s.owner.length, c.size);
+    assert.ok(s.round <= c.rounds + 3 && r.trend.length >= 1 && r.trend.length <= s.round, `${day}: ${r.trend.length} marks, ${s.round} rounds`);
+    assert.equal(r.won, s.winner === 0); assert.ok(r.place >= 1 && r.place <= c.foes.length + 1 && (r.how !== 'place' || r.place > 1));
+    if (k < 2) assert.deepEqual(play(day)[1], r, 'the same moves, the same game');
+  }
+  const done = { '2027-02-27': 1, '2027-02-28': 1, '2027-03-01': 1 };
+  assert.equal(streakOf(done, '2027-03-01'), 3); assert.equal(streakOf(done, '2027-03-02'), 3); assert.equal(streakOf(done, '2027-03-03'), 0);
 }
 
 // --- truces ---

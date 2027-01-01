@@ -8,6 +8,7 @@ const NOISE = { 1: 6, 2: 3, 3: 1.2, 4: 0.4, 5: 0 };      // how much chance blur
 const COURAGE = { aggressive: 0.5, balanced: 0.62, cautious: 0.74 }; // winning chance it asks for
 const KEEP = { aggressive: 1, balanced: 2, cautious: 3 };  // armies it likes to leave behind
 
+const closing = (v) => v.endRound > 0 && v.round >= v.endRound - 1; // the end is near: points matter
 function plan(v, seat) {
   const map = mapOf(v), level = v.players[seat].level, m = activeMission(v, seat, v.players[seat].mission);
   // how much each continent matters now: how close it is, how much it pays, whether the mission wants it
@@ -28,7 +29,7 @@ function plan(v, seat) {
     if (m?.k === 'kill' && foe === m.p) x += 3.5;
     if (v.capitals?.includes(t) && level >= 2) x += 6; // an enemy's capital, or your own to take back
     if (v.centres?.includes(t)) x += 1.5;
-    if (v.limit && level >= 2) x += pointsIn(v, t) * (v.endRound ? 1 : 0.15);
+    if ((v.limit || v.rounds) && level >= 2) x += pointsIn(v, t) * (closing(v) ? 1 : 0.15);
     // fewer borders to defend afterwards
     x += map.territories[t].adj.filter((o) => v.owner[o] === seat).length * 0.4;
     return x;
@@ -100,7 +101,7 @@ export function chooseAction(v, seat, rng = Math.random) {
         // once the card is safe, attack only when it is worth more; with huge armies, get moving
         let need = COURAGE[style] + (v.conquered ? 0.1 : 0) - (v.armies[from] > 25 ? 0.12 : 0) - Math.min(0.12, v.round / 400);
         if (value(to) > 8) need -= 0.1;
-        if (v.endRound) need -= 0.08; // little time left: territories are worth more than armies
+        if (closing(v)) need -= 0.08; // little time left: territories are worth more than armies
         if (p < need || (v.armies[from] <= 3 && v.conquered)) continue;
         const s = p * value(to) + noise();
         if (s > best.s) best = { s, from, to };

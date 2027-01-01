@@ -1,12 +1,15 @@
 // The table: owns the game state, plays the computer's turns and keeps the turn clock.
 // Used for local games and by the host of a room. No DOM and no network here.
 import { newGame, apply, viewFor } from './engine.js';
+import { dailyDice } from './daily.js';
 import { chooseAction, autoAction, answerTruce } from './ai.js';
 
 const PACE = { setup: 140, place: 420, attack: 900, other: 520 };
 
 // onChange(events) is called after every action; isAway(seat) says that a human is not connected.
 export function createTable({ onChange = () => {}, isAway = () => false } = {}) {
+  let day = null; // the challenge of the day has its own dice, the same for everybody
+  const dice = (what) => (day ? dailyDice(day, s ? s.seq : 'start', what) : undefined);
   let s = null, timer = null, clock = 0, deadline = 0, turnKey = '', paused = false, closed = false, since = Date.now();
 
   // time played: not while paused, nor while the computer sleeps
@@ -50,8 +53,8 @@ export function createTable({ onChange = () => {}, isAway = () => false } = {}) 
       const seat = s.turn, view = viewFor(s, seat);
       let ev;
       count();
-      try { ev = apply(s, seat, late() && !byComputer() ? autoAction(view, seat) : chooseAction(view, seat)); }
-      catch (e) { console.error('computer', e); ev = apply(s, seat, autoAction(view, seat)); }
+      try { ev = apply(s, seat, late() && !byComputer() ? autoAction(view, seat) : chooseAction(view, seat, dice('mind')), dice()); }
+      catch (e) { console.error('computer', e); ev = apply(s, seat, autoAction(view, seat), dice()); }
       changed(ev);
     }, pace);
   }
@@ -61,9 +64,9 @@ export function createTable({ onChange = () => {}, isAway = () => false } = {}) 
     get paused() { return paused; },
     // ms left to the player whose turn it is, or null without a clock
     left: () => (deadline ? Math.max(0, deadline - Date.now()) : null),
-    start(cfg, players) { s = newGame({ ...cfg, players }); since = Date.now(); clock = cfg.clock || 0; paused = false; turnKey = ''; changed([{ k: 'start' }]); },
-    restore(state, cfg = {}) { s = state; since = Date.now(); clock = cfg.clock || 0; turnKey = ''; changed([]); },
-    act(seat, a) { count(); const ev = apply(s, seat, a); changed(ev); return ev; },
+    start(cfg, players) { day = cfg.daily || null; s = null; s = newGame({ ...cfg, players }, dice()); since = Date.now(); clock = cfg.clock || 0; paused = false; turnKey = ''; changed([{ k: 'start' }]); },
+    restore(state, cfg = {}) { day = cfg.daily || null; s = state; since = Date.now(); clock = cfg.clock || 0; turnKey = ''; changed([]); },
+    act(seat, a) { count(); const ev = apply(s, seat, a, dice()); changed(ev); return ev; },
     view: (seat) => viewFor(s, seat),
     // a player gives up: the computer takes their place, so the others can go on
     replaceByComputer(seat) { const p = s?.players[seat]; if (!p || p.kind !== 'human') return; p.kind = 'computer'; p.level = 3; p.gaveUp = true; changed([{ k: 'gaveUp', p: seat }]); },

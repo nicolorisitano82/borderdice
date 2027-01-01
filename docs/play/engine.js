@@ -183,7 +183,7 @@ export function missionProgress(s, seat, mission) { // { have, need }
 
 // --- a new game -----------------------------------------------------------------------------------
 // players: [{ name, kind: 'human' | 'computer', level, style }]
-export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false, truces = false }, rng = secureRandom) {
+export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false, truces = false, rounds = 0 }, rng = secureRandom) {
   if (!Array.isArray(players) || players.length < 2 || players.length > MAX_PLAYERS) throw new Error('2 to 6 players');
   size = sizeFor(seed, size, players.length);
   const map = generateMap(seed, size, !!blocked), lands = map.territories.filter((t) => !t.blocked).map((t) => t.id);
@@ -195,7 +195,7 @@ export function newGame({ seed, size, players, missions = true, autoSetup = fals
     blocked: !!blocked, fog: !!fog, centres: centres ? [] : null, placed: [], capitals: null,
     truces: truces && players.length > 2 ? [] : null, offers: [], rest: {}, shame: list.map(() => 0), made: list.map(() => null),
     phase: 'setup', turn: 0, first: 0, round: 0, pool: 0, conquered: false, pending: null, deck: [], discard: [], winner: null, seq: 0, frames: [],
-    limit: LIMITS.includes(limit) ? limit : 0, ending: ENDINGS.includes(ending) ? ending : 'round', played: 0, endRound: 0, taken: 0, // `played` (ms) is kept by the table
+    limit: LIMITS.includes(limit) ? limit : 0, ending: ENDINGS.includes(ending) ? ending : 'round', rounds, played: 0, endRound: rounds, taken: 0, // `played` (ms) is kept by the table
   };
   shuffle(lands.slice(), rng).forEach((t, i) => { s.owner[t] = i % list.length; });
   list.forEach((p, i) => { p.left = Math.max(3, scale(START_ARMIES[players.length], map.playable) - countOf(s, i)); });
