@@ -8,6 +8,10 @@ export const NEUTRAL = 'neutral';
 export const MAX_PLAYERS = 6;
 export const HAND_LIMIT = 7;        // with this many cards a set must be traded
 export const SET_VALUES = { artillery: 4, infantry: 6, cavalry: 8, mixed: 10, joker: 12 };
+export const SAFE_ROUNDS = 4;        // nobody can be eliminated before the end of this round
+export const LIMITS = [0, 15, 30, 45, 60, 90, 120];  // minutes of play, 0 = until somebody wins
+export const ENDINGS = ['round', 'dice'];            // when time is up: finish the round, or roll to close
+const MANY = 3;                     // who conquers this many territories in a turn may not roll to close
 const SYMBOLS = ['infantry', 'cavalry', 'artillery'];
 const START_ARMIES = { 2: 40, 3: 35, 4: 30, 5: 25, 6: 20 };  // on 42 territories
 const scale = (n, size) => Math.max(1, Math.round((n * size) / 42));
@@ -39,6 +43,19 @@ export const holdsContinent = (s, seat, c) => c.territories.every((t) => s.owner
 export function incomeOf(s, seat) {
   const land = Math.max(3, Math.floor(countOf(s, seat) / 3));
   return land + mapOf(s).continents.reduce((n, c) => n + (holdsContinent(s, seat, c) ? c.bonus : 0), 0);
+}
+
+// --- points: a territory is worth as many points as the territories it borders ---
+export const pointsIn = (s, t) => mapOf(s).territories[t].adj.length;
+export const pointsOf = (s, seat) => mapOf(s).territories.reduce((n, t) => n + (s.owner[t.id] === seat ? t.adj.length : 0), 0);
+// the last territory of a player cannot be attacked in the first rounds
+export const isSafe = (s, t) => s.round <= SAFE_ROUNDS && s.players[s.owner[t]].kind !== NEUTRAL && countOf(s, s.owner[t]) === 1;
+// two dice end the game with this total or less, or 0 if the player in turn does not roll yet.
+// The last player of the last round is the first to roll; the total grows by one each time round.
+export function closingTotal(s, seat = s.turn) {
+  if (s.ending !== 'dice' || !s.endRound) return 0;
+  const step = s.round - s.endRound + (wraps(s, seat, nextSeat(s, seat)) ? 1 : 0);
+  return step < 1 ? 0 : Math.min(7, 3 + step);
 }
 
 const shuffle = (a, rng) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -85,7 +102,7 @@ export function missionProgress(s, seat, mission) { // { have, need }
 
 // --- a new game -----------------------------------------------------------------------------------
 // players: [{ name, kind: 'human' | 'computer', level, style }]
-export function newGame({ seed, size, players, missions = true, autoSetup = false }, rng = secureRandom) {
+export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round' }, rng = secureRandom) {
   if (!Array.isArray(players) || players.length < 2 || players.length > MAX_PLAYERS) throw new Error('2 to 6 players');
   size = clampSize(size, players.length);
   const map = generateMap(seed, size);
@@ -95,6 +112,7 @@ export function newGame({ seed, size, players, missions = true, autoSetup = fals
   const s = {
     v: 1, id: Math.floor(rng() * 1e9).toString(36), seed: map.seed, size, missions: !!missions, players: list, owner: new Array(size).fill(0), armies: new Array(size).fill(1),
     phase: 'setup', turn: 0, first: 0, round: 0, pool: 0, conquered: false, pending: null, deck: [], discard: [], winner: null, seq: 0, frames: [],
+    limit: LIMITS.includes(limit) ? limit : 0, ending: ENDINGS.includes(ending) ? ending : 'round', played: 0, endRound: 0, taken: 0, // `played` (ms) is kept by the table
   };
   shuffle(map.territories.map((t) => t.id), rng).forEach((t, i) => { s.owner[t] = i % list.length; });
   list.forEach((p, i) => { p.left = Math.max(3, scale(START_ARMIES[players.length], size) - countOf(s, i)); });
@@ -116,23 +134,52 @@ function spread(s, map, seat, rng) {
 
 // --- turns ------------------------------------------------------------------------------------------
 const plays = (p) => p.alive && p.kind !== NEUTRAL;
-function nextSeat(s, from) { for (let k = 1; k <= s.players.length; k++) { const i = (from + k) % s.players.length; if (plays(s.players[i])) return i; } return from; }
+// `only`: the players still tied, in an extra round
+function nextSeat(s, from) { for (let k = 1; k <= s.players.length; k++) { const i = (from + k) % s.players.length; if (plays(s.players[i]) && (!s.only || s.only.includes(i))) return i; } return from; }
+// does going from one player to the next begin a new round?
+const wraps = (s, from, to) => { const at = (i) => (i - s.first + s.players.length) % s.players.length; return at(to) <= at(from); };
 const frame = (s) => { s.frames.push({ r: s.round, p: s.turn, b: s.owner.map((o, t) => o * 1000 + Math.min(999, s.armies[t])) }); if (s.frames.length > 600) s.frames.splice(1, 1); };
 function startTurn(s, seat, ev) {
-  s.turn = seat; s.phase = 'reinforce'; s.conquered = false; s.pending = null;
+  s.turn = seat; s.phase = 'reinforce'; s.conquered = false; s.taken = 0; s.pending = null;
   s.pool = incomeOf(s, seat);
   s.turns = (s.turns || 0) + 1;
-  s.round = Math.ceil(s.turns / Math.max(1, s.players.filter((p) => p.kind !== NEUTRAL).length));
+  if (!s.round) s.round = 1;
   ev.push({ k: 'turn', p: seat, n: s.pool });
   frame(s);
   checkWin(s, ev);
 }
 function endTurn(s, ev) {
   if (s.conquered) {
-    if (!s.deck.length) { s.deck = s.discard; s.discard = []; shuffle(s.deck, s.rng); }
+    if (!s.deck.length) { s.deck = s.discard; s.discard = []; s.reshuffled = true; shuffle(s.deck, s.rng); }
     if (s.deck.length) { s.players[s.turn].cards.push(s.deck.pop()); ev.push({ k: 'card', p: s.turn }); }
   }
+  if (s.limit && !s.endRound && s.played >= s.limit * 60000) {
+    s.endRound = s.round + (s.ending === 'dice' ? 1 : 0); // with the dice, the round in progress is the last but one
+    ev.push({ k: 'time', n: s.endRound });
+  }
+  const total = closingTotal(s), next = nextSeat(s, s.turn), wrap = wraps(s, s.turn, next);
+  if (total && s.taken >= MANY) ev.push({ k: 'noClose', p: s.turn });
+  else if (total) {
+    const d = rollDice(2, s.rng), ok = d[0] + d[1] <= total;
+    ev.push({ k: 'close', p: s.turn, d, n: total, ok });
+    if (ok) return winOnPoints(s, ev);
+  }
+  if (wrap && s.ending === 'round' && s.endRound && s.round >= s.endRound) {
+    if (winOnPoints(s, ev)) return;
+    s.endRound = s.round + 1;
+  }
+  if (wrap) s.round++;
   startTurn(s, nextSeat(s, s.turn), ev);
+}
+// Most points, then most armies. Still tied: one more round between those players only, or, when the
+// dice closed the game, most cards, most territories and then chance.
+function winOnPoints(s, ev) {
+  const score = (i) => [pointsOf(s, i), armiesOf(s, i), ...(s.ending === 'dice' ? [s.players[i].cards.length, countOf(s, i)] : [])];
+  let best = s.players.flatMap((p, i) => (plays(p) && (!s.only || s.only.includes(i)) ? [i] : []));
+  for (let k = 0; k < score(0).length; k++) { const top = Math.max(...best.map((i) => score(i)[k])); best = best.filter((i) => score(i)[k] === top); }
+  if (best.length > 1 && s.ending === 'round') { s.only = best; ev.push({ k: 'tie' }); return false; }
+  win(s, best[Math.floor(s.rng() * best.length)], ev, 'points');
+  return true;
 }
 function win(s, seat, ev, why) {
   s.phase = 'over'; s.winner = seat; s.why = why; s.pool = 0; s.pending = null;
@@ -204,6 +251,7 @@ export function apply(s, seat, a, rng = secureRandom) {
       must(s.owner[to] !== seat, 'err.ownTarget');
       must(map.territories[from].adj.includes(to), 'err.notNear');
       must(s.armies[from] > 1, 'err.oneArmy');
+      must(!isSafe(s, to), 'err.safe');
       const dice = a.dice == null ? 3 : a.dice, victim = s.owner[to], foe = s.players[victim];
       must(int(dice) && dice >= 1 && dice <= 3, 'err.bad');
       // to the end: keep rolling while three dice are possible (or as many as at the start, if fewer)
@@ -220,13 +268,14 @@ export function apply(s, seat, a, rng = secureRandom) {
       const taken = s.armies[to] === 0;
       ev.push({ k: 'battle', p: seat, q: victim, from, to, a: last.a, d: last.d, la, ld, rolls, taken });
       if (!taken) break;
-      s.owner[to] = seat; s.conquered = true; me.st.won++; foe.st.lost++;
+      s.owner[to] = seat; s.conquered = true; s.taken++; me.st.won++; foe.st.lost++;
       const max = s.armies[from] - 1, min = Math.min(last.a.length, max);
       s.pending = { from, to, min, max };
       if (countOf(s, victim) === 0) {
         foe.alive = false; foe.killedBy = seat;
         me.cards.push(...foe.cards); foe.cards = [];
         ev.push({ k: 'out', p: victim, by: seat });
+        if (s.limit && s.ending === 'round' && s.reshuffled) s.sudden = true; // from the second deck on, an elimination ends the game
       }
       if (min === max) occupy(s, seat, max, ev);
       break;
@@ -267,6 +316,7 @@ function occupy(s, seat, n, ev) {
   s.armies[from] -= n; s.armies[to] = n; s.pending = null;
   ev.push({ k: 'occupy', p: seat, from, to, n });
   checkWin(s, ev);
+  if (s.sudden && s.phase !== 'over') { s.sudden = false; if (!winOnPoints(s, ev)) s.endRound = s.round + 1; }
 }
 
 // What one player (or a spectator, seat null) may know.

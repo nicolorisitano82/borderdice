@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { generateMap, clampSize, cleanSeed, validSeed, newSeed, SEED_MAX, SIZE_MAX } from '../public/map.js';
-import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf } from '../public/engine.js';
+import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf, isSafe, pointsOf } from '../public/engine.js';
 import { chooseAction, autoAction } from '../public/ai.js';
 import { cleanNick, validNick, uniqueNick } from '../public/nick.js';
 import { parseAnnouncement } from '../public/lobby.js';
@@ -85,7 +85,7 @@ const fixed = (list) => { let i = 0; return () => (list[i++ % list.length] - 0.5
   s.owner.fill(me); s.armies.fill(1); s.players.forEach((p) => { p.mission = { k: 'all' }; });
   const to = 0, from = map.territories[0].adj[0], far = map.territories.find((t) => t.id !== to && !t.adj.includes(to)).id;
   const last = map.territories.find((t) => t.id !== to && t.id !== from && t.id !== far).id;
-  s.owner[to] = foe; s.owner[last] = (me + 2) % 3; s.armies[from] = 6; s.armies[to] = 2; s.armies[far] = 5; s.phase = 'attack'; s.pool = 0;
+  s.owner[to] = foe; s.owner[last] = (me + 2) % 3; s.armies[from] = 6; s.armies[to] = 2; s.armies[far] = 5; s.phase = 'attack'; s.pool = 0; s.round = 5;
   s.players[foe].cards = [3, 4];
   assert.throws(() => apply(s, me, { type: 'attack', from: far, to }), /err.notNear/);
   // equal dice: the defender wins
@@ -129,19 +129,81 @@ const fixed = (list) => { let i = 0; return () => (list[i++ % list.length] - 0.5
   assert.equal(s.turn, first);
 }
 
+{ // nobody is eliminated before the end of the fourth round
+  const s = ready(3), me = s.turn, foe = (me + 1) % 3, map = mapOf(s);
+  const to = 0, from = map.territories[0].adj[0];
+  s.owner.fill((me + 2) % 3); s.owner[to] = foe; s.owner[from] = me; s.armies[from] = 9; s.armies[to] = 1; s.phase = 'attack'; s.pool = 0;
+  s.players.forEach((p) => { p.mission = { k: 'all' }; });
+  for (const round of [1, 4]) { s.round = round; assert.ok(isSafe(s, to)); assert.throws(() => apply(s, me, { type: 'attack', from, to }), /err.safe/); }
+  assert.ok(chooseAction(viewFor(s, me), me, () => 0.5).to !== to);
+  s.round = 5;
+  apply(s, me, { type: 'attack', from, to }, fixed([6, 6, 6, 1]));
+  assert.ok(!s.players[foe].alive);
+  const two = ready(2); two.owner.fill(0); two.owner[3] = 2; two.round = 1;
+  assert.ok(!isSafe(two, 3), 'the neutral army is not protected');
+}
+// --- time limit ---
+const pass = (s, rng) => { if (s.phase === 'reinforce') { s.phase = 'attack'; s.pool = 0; } return apply(s, s.turn, { type: 'end' }, rng); };
+const timed = (opt) => ready(3, { missions: false, ...opt });
+{ // the round is completed, then the points decide; a territory is worth the territories it borders
+  const s = timed({ limit: 30 }), map = mapOf(s), first = s.turn;
+  assert.equal(pointsOf(s, 0) + pointsOf(s, 1) + pointsOf(s, 2), map.territories.reduce((n, t) => n + t.adj.length, 0));
+  pass(s); assert.equal(s.endRound, 0);
+  s.played = 30 * 60000;
+  assert.ok(pass(s).some((e) => e.k === 'time' && e.n === 1));
+  assert.equal(s.phase, 'reinforce', 'everybody plays the same number of turns');
+  assert.notEqual(s.turn, first);
+  const best = [0, 1, 2].sort((a, b) => pointsOf(s, b) - pointsOf(s, a) || armiesOf(s, b) - armiesOf(s, a))[0];
+  pass(s);
+  assert.deepEqual([s.phase, s.winner, s.why], ['over', best, 'points']);
+}
+{ // a complete tie: one more round, only between those players
+  const s = timed({ limit: 15 }), map = mapOf(s), a = s.turn, b = (a + 1) % 3, c = (a + 2) % 3;
+  const [x, y] = [2, 3, 4, 5].map((n) => map.territories.filter((t) => t.adj.length === n).map((t) => t.id)).find((l) => l.length >= 2);
+  s.owner.fill(c); s.armies.fill(1); s.owner[x] = a; s.owner[y] = b; s.played = 1e9;
+  s.players[c].kind = 'neutral'; // holds the rest of the map, but is not in the running
+  pass(s); const ev = pass(s);
+  assert.ok(ev.some((e) => e.k === 'tie'));
+  assert.deepEqual([s.phase, s.only.slice().sort(), s.round, s.endRound], ['reinforce', [a, b].sort(), 2, 2]);
+  s.armies[x] += 5; pass(s); pass(s);
+  assert.deepEqual([s.phase, s.winner], ['over', a]);
+}
+{ // tournament ending: the last player of the last round rolls first, with 4, then 5, 6, 7 and no more
+  const high = fixed([6, 6]), s = timed({ limit: 30, ending: 'dice' });
+  s.played = 1e9;
+  const got = [];
+  for (let k = 0; k < 20; k++) { const c = pass(s, high).find((e) => e.k === 'close'); got.push(c ? c.n : 0); }
+  assert.deepEqual(got, [0, 0, 0, 0, 0, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7, 7, 7, 7]);
+  s.taken = 3;
+  assert.ok(pass(s, fixed([1, 1])).some((e) => e.k === 'noClose') && s.phase !== 'over', 'three conquests: no roll');
+  s.taken = 2;
+  pass(s, fixed([3, 4]));
+  assert.deepEqual([s.phase, s.why], ['over', 'points']);
+}
+{ // from the second deck on, an elimination ends a timed game
+  const s = timed({ limit: 30 }), me = s.turn, foe = (me + 1) % 3, map = mapOf(s), to = 0, from = map.territories[0].adj[0];
+  s.owner.fill(me); s.owner[to] = foe; s.owner[map.territories.find((t) => t.id !== to && t.id !== from).id] = (me + 2) % 3;
+  s.armies.fill(2); s.armies[to] = 1; s.round = 9; s.phase = 'attack'; s.pool = 0; s.reshuffled = true;
+  apply(s, me, { type: 'attack', from, to }, fixed([6, 1]));
+  assert.deepEqual([s.phase, s.winner, s.why], ['over', me, 'points']);
+}
+
 // --- whole games: they finish, and armies and cards always add up ---
 const styles = ['balanced', 'aggressive', 'cautious'];
 const lengths = [];
 for (const [n, size, missions] of [[2, 18, true], [3, 42, true], [4, 42, true], [6, 42, true], [5, 60, true], [6, 90, true], [3, 24, false]]) for (let g = 0; g < 2; g++) {
   const rng = seededRandom(`game${n}/${size}/${g}`);
-  const s = newGame({ seed: 'GAME2' + 'AB'[g], size, missions, players: Array.from({ length: n }, (_, i) => ({ name: 'C' + i, kind: 'computer', level: 1 + ((i + g) % 5), style: styles[i % 3] })) }, rng);
+  const limit = size < 42 ? 0 : 30, ending = g ? 'dice' : 'round';
+  const s = newGame({ seed: 'GAME2' + 'AB'[g], size, missions, limit, ending, players: Array.from({ length: n }, (_, i) => ({ name: 'C' + i, kind: 'computer', level: 1 + ((i + g) % 5), style: styles[i % 3] })) }, rng);
   let steps = 0;
   while (s.phase !== 'over' && steps++ < 60000) {
+    if (s.round >= 6) s.played = 30 * 60000; // time is up during the sixth round
     apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, rng), rng);
     assert.equal(s.deck.length + s.discard.length + s.players.reduce((k, p) => k + p.cards.length, 0), size + 2);
     assert.ok(s.armies.every((a, t) => a >= 1 || s.pending?.to === t));
   }
   assert.equal(s.phase, 'over', `${n} players on ${size} territories: the game ends`);
+  if (limit && ending === 'round') assert.ok(s.round <= 7, 'a timed game ends with its round');
   lengths.push(`${n}p/${size}:${s.round}`);
   assert.equal(JSON.stringify(JSON.parse(JSON.stringify(s))), JSON.stringify(s), 'the state is plain JSON');
 }

@@ -13,7 +13,8 @@
 
 - **A map for every game**, generated in your browser: from 18 to 90 territories, in continents joined by borders and sea routes.
 - **Map seeds**: any text up to 12 characters, such as `20270101`. The same seed and the same size always give the same map. Share it as a link (`?seed=20270101&size=42`).
-- **Classic rules**: reinforcements, continent bonuses, up to three dice each, territory cards and sets, secret missions or total conquest. With two players a neutral army joins in.
+- **Classic rules**: reinforcements, continent bonuses, up to three dice each, territory cards and sets, secret missions or total conquest. With two players a neutral army joins in. Nobody can be eliminated before the end of the fourth round.
+- **Timed games** (15 to 120 minutes): when time runs out, points decide. Either the round is completed, or the game goes on until a low roll of two dice closes it, as in tournaments.
 - **Animated map**: reinforcements drop in, soldiers charge across the border, losses fly off, armies march. It can be turned off in the menu, and respects the system's reduced motion setting.
 - **Computer players**: 5 levels and 3 styles.
 - **Online, peer to peer**: [Trystero](https://github.com/dmotz/trystero) finds the players through public Nostr relays, then the game goes directly between the browsers over encrypted WebRTC. Public rooms with search and filters, or private ones with a code.
@@ -64,7 +65,8 @@ Borderdice is an independent project, not affiliated with the publishers of any 
 
 - **Mappa generata a ogni partita**, da 18 a 90 territori.
 - **Seme della mappa**: un testo qualsiasi fino a 12 caratteri, per esempio `20270101`. Stesso seme e stessa vastità, stessa mappa. Si condivide con un link.
-- **Regole classiche**: rinforzi, continenti, fino a tre dadi a testa, carte e tris, obiettivi segreti o conquista totale.
+- **Regole classiche**: rinforzi, continenti, fino a tre dadi a testa, carte e tris, obiettivi segreti o conquista totale. Nessuno può essere eliminato prima della fine del quarto giro.
+- **Partite a tempo** (da 15 a 120 minuti): allo scadere contano i punti. Si finisce il giro, oppure si continua finché due dadi bassi chiudono la partita, come nei tornei.
 - **In rete** tra browser, con stanze pubbliche o private, chat, spettatori, tempo per turno, rivincita e replay.
 - **Nickname** da 2 a 24 caratteri, salvato solo sul dispositivo.
 - **Installabile** e giocabile anche offline contro il computer. In inglese, con traduzione italiana.

@@ -1,6 +1,6 @@
 // Computer player. chooseAction(view, seat) returns one action at a time from what that seat may
 // know (viewFor), so it never looks at other players' cards or missions.
-import { mapOf, setsIn, winChance, countOf, holdsContinent, activeMission, HAND_LIMIT } from './engine.js';
+import { mapOf, setsIn, winChance, countOf, holdsContinent, activeMission, isSafe, pointsIn, pointsOf, closingTotal, HAND_LIMIT } from './engine.js';
 
 export const LEVELS = [1, 2, 3, 4, 5];
 export const STYLES = ['balanced', 'aggressive', 'cautious'];
@@ -26,6 +26,7 @@ function plan(v, seat) {
     const left = countOf(v, foe);
     if (level >= 4 && left <= 3 && v.players[foe].kind !== 'neutral') x += 2 + v.players[foe].hand * 1.2;
     if (m?.k === 'kill' && foe === m.p) x += 3.5;
+    if (v.limit && level >= 2) x += pointsIn(v, t) * (v.endRound ? 1 : 0.15);
     // fewer borders to defend afterwards
     x += map.territories[t].adj.filter((o) => v.owner[o] === seat).length * 0.4;
     return x;
@@ -39,7 +40,7 @@ export function chooseAction(v, seat, rng = Math.random) {
   const mine = map.territories.map((t) => t.id).filter((t) => v.owner[t] === seat);
   const top = (list, score) => { let b = null, bs = -Infinity; for (const x of list) { const s = score(x); if (s > bs) { bs = s; b = x; } } return [b, bs]; };
   // the best target next to a territory, were it to hold `n` armies
-  const chance = (t, n) => { let b = { s: -1, to: null, p: 0 }; for (const o of foes(t)) { const p = winChance(n - 1, v.armies[o]), s = p * value(o); if (s > b.s) b = { s, to: o, p }; } return b; };
+  const chance = (t, n) => { let b = { s: -1, to: null, p: 0 }; for (const o of foes(t)) { if (isSafe(v, o)) continue; const p = winChance(n - 1, v.armies[o]), s = p * value(o); if (s > b.s) b = { s, to: o, p }; } return b; };
   const threat = (t) => foes(t).reduce((n, o) => n + (v.armies[o] - 1), 0) / (v.armies[t] + 1);
 
   if (v.pending) {
@@ -67,14 +68,18 @@ export function chooseAction(v, seat, rng = Math.random) {
   }
 
   if (v.phase === 'attack') {
+    // ahead on points and about to roll to close the game: a third conquest would take the roll away
+    if (level >= 4 && v.taken === 2 && closingTotal(v, seat) && v.players.every((p, i) => i === seat || p.kind === 'neutral' || pointsOf(v, i) < pointsOf(v, seat))) return { type: 'endAttack' };
     let best = { s: 0 };
     for (const from of mine) {
       if (v.armies[from] < 2) continue;
       for (const to of foes(from)) {
+        if (isSafe(v, to)) continue;
         const p = winChance(v.armies[from] - 1, v.armies[to]);
         // once the card is safe, attack only when it is worth more; with huge armies, get moving
         let need = COURAGE[style] + (v.conquered ? 0.1 : 0) - (v.armies[from] > 25 ? 0.12 : 0) - Math.min(0.12, v.round / 400);
         if (value(to) > 8) need -= 0.1;
+        if (v.endRound) need -= 0.08; // little time left: territories are worth more than armies
         if (p < need || (v.armies[from] <= 3 && v.conquered)) continue;
         const s = p * value(to) + noise();
         if (s > best.s) best = { s, from, to };
