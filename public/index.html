@@ -74,6 +74,7 @@
           <label class="check"><input type="checkbox" id="blocked"> <span><b data-i18n="new.blocked"></b> <span data-i18n="new.blockedNote"></span></span></label>
           <label class="check"><input type="checkbox" id="centres"> <span><b data-i18n="new.centres"></b> <span data-i18n="new.centresNote"></span></span></label>
         </fieldset>
+        <div class="field online"><label for="title"><span data-i18n="new.title"></span></label><input id="title" maxlength="48" autocomplete="off" data-i18n-placeholder="new.titlePh"></div>
         <label class="check online"><input type="checkbox" id="fill" checked> <span data-i18n="new.fill"></span></label>
         <label class="check online"><input type="checkbox" id="public" checked> <span data-i18n="new.public"></span></label>
         <button id="go" class="primary big" type="button"></button>
@@ -85,6 +86,7 @@
     <div class="card">
       <div class="panehead"><h2 id="waitTitle"></h2><button id="waitLeave" class="quiet" type="button" data-i18n="wait.leave"></button></div>
       <p id="waitNote" class="note"></p>
+      <div class="field" id="waitNameField" hidden><label for="waitName" data-i18n="new.title"></label><input id="waitName" maxlength="48" autocomplete="off" data-i18n-placeholder="new.titlePh"></div>
       <div id="waitBody">
         <figure class="preview"><canvas id="waitMap"></canvas><button id="waitReroll" type="button" data-i18n="new.reroll" hidden></button><figcaption><span id="waitInfo"></span><span id="waitSeed"></span></figcaption></figure>
         <ol id="waitSeats" class="seats"></ol>

@@ -40,12 +40,12 @@ function myToken() {
 // what a public room says about itself in the lobby
 function readInfo(c) {
   if (!validSeed(c.seed) || !within(c.size, SIZE_MIN, SIZE_MAX) || !within(c.max, 2, MAX_PLAYERS) || !within(c.n, 1, MAX_PLAYERS)) return null;
-  return { seed: c.seed, size: c.size, max: c.max, n: Math.min(c.n, c.max), missions: c.missions !== false, clock: CLOCKS.includes(c.clock) ? c.clock : 0, limit: LIMITS.includes(c.limit) ? c.limit : 0, ending: c.ending === 'dice' ? 'dice' : 'round', capitals: c.capitals === true, fog: c.fog === true, blocked: c.blocked === true, centres: c.centres === true, fill: c.fill === true };
+  return { seed: c.seed, size: c.size, max: c.max, n: Math.min(c.n, c.max), missions: c.missions !== false, clock: CLOCKS.includes(c.clock) ? c.clock : 0, limit: LIMITS.includes(c.limit) ? c.limit : 0, ending: c.ending === 'dice' ? 'dice' : 'round', capitals: c.capitals === true, fog: c.fog === true, blocked: c.blocked === true, centres: c.centres === true, title: cleanNick(c.title), fill: c.fill === true };
 }
 // a room's settings as sent by its host
 function readCfg(c) {
   const i = c && readInfo({ ...c, n: 1 });
-  return i && { seed: i.seed, size: i.size, max: i.max, missions: i.missions, clock: i.clock, limit: i.limit, ending: i.ending, capitals: i.capitals, fog: i.fog, blocked: i.blocked, centres: i.centres, fill: i.fill, autoSetup: c.autoSetup === true, public: c.public === true };
+  return i && { seed: i.seed, size: i.size, max: i.max, missions: i.missions, clock: i.clock, limit: i.limit, ending: i.ending, capitals: i.capitals, fog: i.fog, blocked: i.blocked, centres: i.centres, title: i.title, fill: i.fill, autoSetup: c.autoSetup === true, public: c.public === true };
 }
 // a guest draws what the host sends: refuse anything that could break the page
 function goodView(v) {
@@ -88,7 +88,7 @@ export function createNet({ on, getNick, getLang }) {
   function announce() {
     if (role !== 'host') return;
     const humans = seats.length || 1;
-    lobby.announce({ code, lang: getLang(), name: seats[0].name, live: started, seed: cfg.seed, size: cfg.size, max: cfg.max, n: humans, missions: cfg.missions, clock: cfg.clock, limit: cfg.limit, ending: cfg.ending, capitals: cfg.capitals, fog: cfg.fog, blocked: cfg.blocked, centres: cfg.centres, fill: cfg.fill }).catch(() => {});
+    lobby.announce({ code, lang: getLang(), name: seats[0].name, live: started, seed: cfg.seed, size: cfg.size, max: cfg.max, n: humans, missions: cfg.missions, clock: cfg.clock, limit: cfg.limit, ending: cfg.ending, capitals: cfg.capitals, fog: cfg.fog, blocked: cfg.blocked, centres: cfg.centres, title: cfg.title || undefined, fill: cfg.fill }).catch(() => {});
   }
   function tellGame(ev = [], only = null) {
     const left = table.left();
@@ -260,7 +260,7 @@ export function createNet({ on, getNick, getLang }) {
     listen,
     saved: readSaved,
     forget,
-    host: (c) => hostRoom({ ...c, size: clampSize(c.size, c.max) }),
+    host: (c) => hostRoom({ ...c, title: cleanNick(c.title), size: clampSize(c.size, c.max) }),
     reopen() { const r = readSaved(); if (r) hostRoom(r.cfg, r); },
     join(c, watch = false) {
       role = watch ? 'spectator' : 'guest'; wantWatch = watch; host = null; info = null;
@@ -284,7 +284,7 @@ export function createNet({ on, getNick, getLang }) {
       tellRoom();
       table.start(cfg, seats.map(({ name, kind, level, style }) => ({ name, kind, level, style })));
     },
-    configure(next) { if (role === 'host' && !started) { Object.assign(cfg, next); tellRoom(); } },
+    configure(next) { if (role === 'host' && !started) { Object.assign(cfg, next, 'title' in next ? { title: cleanNick(next.title) } : {}); tellRoom(); } },
     kick(k) { const s = seats[k]; if (role !== 'host' || !s || k < 1 || s.kind !== 'human') return; banned.add(s.token); sendTo(s.id, { t: 'kicked' }); removeSeat(k, 'net.removed'); },
     act(a) {
       if (role === 'host') { try { table.act(0, a); } catch (e) { on.error(e.message); } } else if (host) sendTo(host, { t: 'act', a });

@@ -95,7 +95,7 @@ const extrasText = (c) => ['fog', 'blocked', 'centres'].filter((k) => c[k]).map(
 // "45 min" and how it ends, for a room with a time limit
 const lengthText = (c) => (c.limit ? [t('new.min', { n: c.limit }), t(c.ending === 'dice' ? 'new.endDice' : 'new.endRound')] : []);
 const FORM_KEY = 'borderdice.form';
-const form = { where: 'online', size: 42, seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
+const form = { where: 'online', size: 42, seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
 form.seed = newSeed();
 function drawPreview() { if (screen === 'home' && $('preview').clientWidth) drawMini($('preview'), generateMap(form.seed, form.size, form.blocked)); }
 let previewTimer, behindTimer;
@@ -123,6 +123,7 @@ function renderForm() {
   $('endingField').hidden = $('limitNote').hidden = form.limit === '0';
   $('limitNote').textContent = t(form.ending === 'dice' ? 'new.diceNote' : 'new.roundNote');
   for (const k of ['fog', 'blocked', 'centres']) $(k).checked = form[k];
+  if (document.activeElement !== $('title')) $('title').value = form.title;
   $('fill').checked = form.fill; $('public').checked = form.public;
   $('go').textContent = t(form.where === 'online' ? 'new.host' : 'new.start');
   clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 60);
@@ -136,12 +137,13 @@ $('seed').oninput = (e) => { const seed = cleanSeed(e.target.value); if (seed &&
 $('seed').onchange = (e) => { const seed = cleanSeed(e.target.value) || newSeed(); setForm({ seed }); e.target.value = seed; }; // left empty: a random one
 $('seed').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 $('seedCopy').onclick = () => copyMap(form.seed, form.size);
+$('title').oninput = (e) => { if (!e.isComposing) setForm({ title: cleanNick(e.target.value) }); };
 $('where').onclick = (e) => { const b = e.target.closest('button'); if (b) setForm({ where: b.dataset.v }); };
 for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).onchange = (e) => setForm({ [k]: e.target.value });
 for (const k of ['fill', 'public', 'fog', 'blocked', 'centres']) $(k).onchange = (e) => setForm({ [k]: e.target.checked });
 $('go').onclick = () => {
   const cfg = { seed: form.seed, size: form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, autoSetup: form.setup === '1', limit: +form.limit, ending: form.ending };
-  if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, max: form.players, clock: +form.clock, fill: form.fill, public: form.public }); }); return; }
+  if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, title: form.title, max: form.players, clock: +form.clock, fill: form.fill, public: form.public }); }); return; }
   let n = 0;
   startLocal(cfg, form.seats.slice(0, form.players).map((s, i) => ({ ...s, name: s.kind === 'human' ? (i === 0 && nick ? nick : t('new.seat', { n: i + 1 })) : `Computer ${++n}` })));
 };
@@ -150,13 +152,15 @@ $('tabRooms').onclick = () => tab('rooms'); $('tabNew').onclick = () => tab('new
 
 function renderResume() {
   const box = $('resume'), rows = [], local = store.get(LOCAL_KEY), room = net?.saved();
-  if (room) rows.push(el('div', {}, el('button.primary', { type: 'button', onclick: () => withNick(() => net.reopen()) }, t('home.reopen', { c: room.code })), el('button.quiet', { type: 'button', onclick: () => { net.forget(); renderResume(); } }, t('home.drop'))));
+  if (room) rows.push(el('div', {}, el('button.primary', { type: 'button', onclick: () => withNick(() => net.reopen()) }, t('home.reopen', { c: roomName(room.cfg, room.code) })), el('button.quiet', { type: 'button', onclick: () => { net.forget(); renderResume(); } }, t('home.drop'))));
   if (local?.state) rows.push(el('div', {}, el('button.primary', { type: 'button', onclick: resumeLocal }, t('home.continue')), el('button.quiet', { type: 'button', onclick: () => { store.set(LOCAL_KEY, null); renderResume(); } }, t('home.drop'))));
   box.replaceChildren(...rows); box.hidden = !rows.length;
 }
 
 // --- rooms list ----------------------------------------------------------------------------------------
 // Cards are kept and updated in place: the list does not flicker and the focus stays where it is.
+// a room is its code; the host may add a nickname, shown first
+const roomName = (c, code) => (c?.title ? `“${c.title}” (${code})` : code);
 let rooms = [], relays = 0, roomState = '';
 const openedAt = Date.now(), cards = new Map();
 const sizeClass = (n) => (n <= 32 ? 'small' : n <= 50 ? 'medium' : n <= 70 ? 'large' : 'huge');
@@ -167,13 +171,14 @@ const queue = []; let drawing = false;
 function drawNext() { const c = queue.shift(); if (!c) { drawing = false; return; } if (c.isConnected && c.clientWidth) { try { drawMini(c, generateMap(c.dataset.seed, +c.dataset.size, c.dataset.blocked === 'true')); } catch {} } idle(drawNext); }
 const seen = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { seen.unobserve(e.target); queue.push(e.target); if (!drawing) { drawing = true; idle(drawNext); } } });
 function roomCard(code) {
-  const canvas = el('canvas', { 'aria-hidden': 'true' }), who = el('div.who'), pips = el('div.pips'), meta = el('div.meta'), btn = el('button', { type: 'button' });
-  const li = el('li.room', {}, canvas, el('div', { style: 'min-width:0' }, who, pips, meta), btn);
+  const canvas = el('canvas', { 'aria-hidden': 'true' }), who = el('div.who'), by = el('div.meta'), pips = el('div.pips'), meta = el('div.meta'), btn = el('button', { type: 'button' });
+  const li = el('li.room', {}, canvas, el('div', { style: 'min-width:0' }, who, by, pips, meta), btn);
   return { li, set(r) {
     const open = !r.live && r.n < r.max, map = `${r.seed}/${r.size}/${r.blocked}`;
     if (canvas.dataset.map !== map) { Object.assign(canvas.dataset, { map, seed: r.seed, size: r.size, blocked: r.blocked }); seen.observe(canvas); }
     li.classList.toggle('live', !open);
-    who.textContent = r.name || code;
+    who.textContent = r.title || r.name || code;
+    by.textContent = r.title ? [r.name, code].filter(Boolean).join(' · ') : ''; by.hidden = !r.title;
     pips.replaceChildren(...Array.from({ length: r.max }, (_, i) => el(`i${i < r.n ? '.on' : ''}`)), el('span', {}, r.live ? t('rooms.live') : r.n < r.max ? t('rooms.seats', { n: r.n, m: r.max }) : t('rooms.full')));
     const min = Math.floor((Date.now() / 1000 - r.since) / 60);
     meta.textContent = [t('rooms.terr', { n: r.size }), goalText(r), ...extrasText(r), ...lengthText(r), r.clock ? t('rooms.secs', { n: r.clock }) : t('rooms.noClock'), r.lang.toUpperCase(), min < 1 ? t('rooms.now') : t('rooms.min', { n: min })].join(' · ');
@@ -186,7 +191,7 @@ const isOpen = (r) => !r.live && r.n < r.max;
 function renderRooms() {
   if (screen !== 'home') return;
   const q = fold($('roomSearch').value.trim()), size = $('roomSize').value;
-  const hit = rooms.filter((r) => (!size || sizeClass(r.size) === size) && (!q || fold(`${r.name} ${r.code}`).includes(q)));
+  const hit = rooms.filter((r) => (!size || sizeClass(r.size) === size) && (!q || fold(`${r.title} ${r.name} ${r.code}`).includes(q)));
   const counts = { '': hit.length, open: hit.filter(isOpen).length }; counts.live = hit.length - counts.open;
   for (const b of $('roomState').children) { b.setAttribute('aria-pressed', String(b.dataset.v === roomState)); b.querySelector('b').textContent = counts[b.dataset.v] || ''; }
   // rooms you can join first, the ones about to start on top; then games to watch
@@ -240,8 +245,9 @@ function renderWait() {
   $('waitStart').hidden = !host;
   if (!room) { $('waitNote').textContent = ''; $('waitStatus').textContent = t('wait.connecting'); return; }
   const c = room.cfg;
-  $('waitTitle').textContent = t('wait.title', { c: net.code });
-  $('waitNote').textContent = t(c.public ? 'wait.public' : 'wait.private');
+  $('waitTitle').textContent = c.title || t('wait.title', { c: net.code });
+  $('waitNameField').hidden = !host; if (document.activeElement !== $('waitName')) $('waitName').value = c.title;
+  $('waitNote').textContent = (c.title ? t('wait.title', { c: net.code }) + '. ' : '') + t(c.public ? 'wait.public' : 'wait.private');
   $('waitInfo').textContent = [t('new.sizeOf', { t: c.size, c: continentCount(c.size) }), goalText(c), ...extrasText(c), ...lengthText(c), c.clock ? t('rooms.secs', { n: c.clock }) : t('rooms.noClock')].join(' · ');
   $('waitSeed').textContent = t('seed.is', { s: c.seed, t: c.size });
   $('waitReroll').hidden = !host;
@@ -255,13 +261,15 @@ function renderWait() {
   const enough = room.seats.length > 1 || c.fill;
   $('waitStart').disabled = !enough;
   $('waitStatus').textContent = [room.lost ? t('net.lost') : host ? (enough ? '' : t('wait.need')) : room.you == null ? t('wait.watching') : t('wait.host', { n: room.seats[0].name }), room.watchers ? t('wait.watchers', { n: room.watchers }) : ''].filter(Boolean).join(' ');
-  const url = inviteUrl(), text = t('share.msg', { g: GAME_NAME, t: c.size, c: net.code }), E = encodeURIComponent;
+  const url = inviteUrl(), text = t('share.msg', { g: GAME_NAME, t: c.size, c: roomName(c, net.code) }), E = encodeURIComponent;
   const to = { WhatsApp: `https://wa.me/?text=${E(text + ' ' + url)}`, Telegram: `https://t.me/share/url?url=${E(url)}&text=${E(text)}`, X: `https://x.com/intent/post?text=${E(text)}&url=${E(url)}`, Threads: `https://www.threads.net/intent/post?text=${E(text + ' ' + url)}`, Facebook: `https://www.facebook.com/sharer/sharer.php?u=${E(url)}` };
   for (const a of document.querySelectorAll('[data-sh]')) Object.assign(a, { href: to[a.dataset.sh], target: '_blank', rel: 'noopener noreferrer' });
   $('shNative').hidden = typeof navigator.share !== 'function';
   $('shNative').onclick = () => navigator.share({ title: GAME_NAME, text, url }).catch(() => {});
   $('shCopy').onclick = () => navigator.clipboard?.writeText(url).then(() => toast(t('wait.copied')), () => {});
 }
+$('waitName').onchange = (e) => { net.configure({ title: e.target.value }); setForm({ title: cleanNick(e.target.value) }); };
+$('waitName').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 $('waitReroll').onclick = () => net.configure({ seed: newSeed() });
 $('waitStart').onclick = () => net.start();
 $('waitLeave').onclick = () => net.leave();
