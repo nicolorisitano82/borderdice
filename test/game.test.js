@@ -284,6 +284,8 @@ for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocke
 
 // --- music ---
 {
+  const src = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  assert.equal(src('../public/main.js').match(/VERSION = '(.+?)'/)[1], JSON.parse(src('../package.json')).version);
   const { createScore, STEPS } = await import('../public/music.js'), VOICES = ['strings', 'bass', 'horn', 'flute', 'pluck', 'timpani', 'snare', 'cymbal'];
   const song = (seed, heat) => { const s = createScore(rngFrom(seed)); return Array.from({ length: 64 }, () => s.bar(heat)); };
   for (let seed = 1; seed <= 40; seed++) for (const heat of [0, 0.35, 1]) for (const bar of song(seed, heat)) for (const n of bar) {

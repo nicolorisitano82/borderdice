@@ -112,18 +112,24 @@ export function createBand(ctx, out) {
 export function createMusic() {
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   let ctx = null, out = null, band = null, score = null, next = 0, timer = 0, sleep = 0;
-  let clock = -1, movedAt = 0, kickedAt = 0, back = false; // is the sound really going on?
+  let made = 0, clock = -1, movedAt = 0, kickedAt = 0, back = false; // is the sound really going on?
   let wanted = false, volume = 0.4, heat = 0.35, target = 0.35;
   const should = () => wanted && volume > 0 && !document.hidden;
   // iPhones stop the sound when the page leaves the screen, and may leave it stuck or silent afterwards, even if it
-  // says "running". Stopping and starting it again wakes it up; if its clock stands still, a tap makes a new one.
+  // says "running". On return it is switched off and, after a pause, on again, as a person would do with the button:
+  // without a tap Safari lets an old sound go on, but not a new one start. The first tap then makes a new one, to be sure.
+  const iphone = !!navigator.audioSession && navigator.maxTouchPoints > 0;
   const stuck = (ms) => ctx.currentTime === clock && performance.now() - movedAt > ms;
   const resume = () => { if (ctx && should()) ctx.resume().catch(() => {}); };
   const kick = () => { kickedAt = performance.now(); ctx.suspend().catch(() => {}).then(resume); resume(); };
   const open = () => {
+    const old = ctx;
+    if (old) { ctx = null; old.onstatechange = null; old.close().catch(() => {}); }
+    try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch {} // mixes with other apps, obeys the silent switch
+    made++;
     const c = ctx = new AC(); clock = -1; movedAt = performance.now(); next = 0;
     out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); band = createBand(ctx, out); score ??= createScore();
-    c.onstatechange = () => { if (c === ctx && c.state !== 'running') resume(); };
+    c.onstatechange = () => { if (c === ctx && c.state !== 'running' && !sleep) resume(); };
   };
   const tick = () => {
     if (!should()) return;
@@ -148,19 +154,25 @@ export function createMusic() {
       fade(0, 0.08); sleep = setTimeout(() => { sleep = 0; clearInterval(timer); timer = 0; ctx.suspend().catch(() => {}); }, 450);
     }
   }
+  const renew = () => { open(); update(); };
   const gesture = () => {
     if (!should()) return;
-    if (ctx && stuck(1000)) { const old = ctx; open(); old.close().catch(() => {}); update(); }
-    else if (ctx && back) kick();
+    if (ctx && (stuck(1000) || (back && iphone))) renew();
     else if (ctx?.state !== 'running') update();
     back = false;
   };
-  for (const k of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(k, gesture, { passive: true, capture: true });
-  const returned = () => { update(); if (ctx && should()) { back = true; movedAt = performance.now(); kick(); } };
-  document.addEventListener('visibilitychange', returned);
-  addEventListener('pageshow', (e) => { if (e.persisted) returned(); });
+  for (const k of ['touchend', 'click', 'keydown']) addEventListener(k, gesture, { passive: true, capture: true });
+  let away = false;
+  const moved = () => {
+    if (document.hidden) { away = true; update(); return; }
+    if (!away) return;
+    away = false;
+    if (ctx && should()) { back = true; movedAt = performance.now(); clearTimeout(sleep); fade(0, 0.02); ctx.suspend().catch(() => {}); sleep = setTimeout(update, 500); } else update();
+  };
+  document.addEventListener('visibilitychange', moved); addEventListener('focus', moved);
+  addEventListener('pageshow', (e) => { if (e.persisted) { away = true; moved(); } });
   return {
-    get state() { return { playing: should() && ctx?.state === 'running', heat, volume }; },
+    get state() { return { playing: should() && ctx?.state === 'running', heat, volume, text: !ctx ? 'off' : `${ctx.state} ${ctx.currentTime.toFixed(1)}s #${made}${navigator.audioSession ? ` ${navigator.audioSession.state || ''}` : ''}` }; },
     play(on) { if (wanted !== on) { wanted = on; update(); } },
     volume(v) { volume = Math.max(0, Math.min(1, v)); update(); },
     mood(x) { target = x; },
