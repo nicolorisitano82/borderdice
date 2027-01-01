@@ -2,6 +2,7 @@
 // The state is plain JSON; only the host (or the page, in a local game) owns it and rolls the dice.
 // Everybody else gets viewFor(state, seat): the same state without other players' cards and missions.
 import { generateMap, rngFrom, hashSeed, sizeFor } from './map.js';
+import { dealArmies } from './armies.js';
 
 export const COLORS = ['red', 'blue', 'green', 'yellow', 'violet', 'white'];
 export const NEUTRAL = 'neutral';
@@ -197,6 +198,8 @@ export function newGame({ seed, size, players, missions = true, autoSetup = fals
     phase: 'setup', turn: 0, first: 0, round: 0, pool: 0, conquered: false, pending: null, deck: [], discard: [], winner: null, seq: 0, frames: [],
     limit: LIMITS.includes(limit) ? limit : 0, ending: ENDINGS.includes(ending) ? ending : 'round', rounds, played: 0, endRound: rounds, taken: 0, // `played` (ms) is kept by the table
   };
+  // a look only: its own chance, so the dice of the game do not change
+  dealArmies(players.map((p) => p.army), rngFrom(hashSeed(`armies/${s.id}`))).forEach((a, i) => { list[i].army = a; });
   shuffle(lands.slice(), rng).forEach((t, i) => { s.owner[t] = i % list.length; });
   list.forEach((p, i) => { p.left = Math.max(3, scale(START_ARMIES[players.length], map.playable) - countOf(s, i)); });
   s.deck = shuffle([...lands, size, size + 1], rng);

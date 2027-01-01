@@ -2,6 +2,7 @@
 // Draws only when something changes, so a long game does not drain the battery.
 import * as THREE from 'three';
 import { CONTINENT_COLORS } from './mini.js';
+import { isArmy, drawArmy } from './armies.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export const PLAYER_COLORS = { red: '#d64a3a', blue: '#3f86d8', green: '#45a25a', yellow: '#e9bd35', violet: '#9b64cc', white: '#e9e7de', neutral: '#7c898c' };
@@ -42,16 +43,16 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
 
   // --- number badges: one texture for each look, shared -------------------------------------------
   const badges = new Map();
-  function badge(color, n, state) {
-    const id = `${color}/${n}/${state}`;
+  function badge(color, n, state, army) {
+    const id = `${color}/${n}/${state}/${army}`;
     if (badges.has(id)) return badges.get(id);
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const g = c.getContext('2d'), light = ['white', 'yellow'].includes(color);
-    g.beginPath(); g.arc(64, 64, 50, 0, 7); g.fillStyle = PLAYER_COLORS[color]; g.fill();
+    g.beginPath(); g.arc(64, 64, army ? 57 : 50, 0, 7); g.fillStyle = PLAYER_COLORS[color]; g.fill();
     g.lineWidth = 7; g.strokeStyle = state === 'sel' ? '#ffffff' : state === 'target' ? '#ffdf7a' : 'rgba(8,24,30,.85)'; g.stroke();
     g.fillStyle = light ? '#10252b' : '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `800 ${n > 99 ? 42 : 56}px "Avenir Next", "Helvetica Neue", sans-serif`; g.fillText(String(n), 64, 55);
-    g.font = '700 27px sans-serif'; g.fillText(PLAYER_MARKS[color], 64, 94);
+    g.font = `800 ${n > 99 ? 42 : 56}px "Avenir Next", "Helvetica Neue", sans-serif`; g.fillText(String(n), 64, army ? 43 : 55);
+    if (army) drawArmy(g, army, 64, 90, 42); else { g.font = '700 27px sans-serif'; g.fillText(PLAYER_MARKS[color], 64, 94); }
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
     badges.set(id, mat);
@@ -198,7 +199,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
       const h = 0.07 + 0.055 * Math.min(9, Math.sqrt(n) * 1.5);
       k.stack.scale.y = h; k.stack.position.set(k.x, UP + lift + h / 2, k.z);
       k.stack.material.color.set(PLAYER_COLORS[own]).multiplyScalar(0.72);
-      k.num.material = badge(own, fogged || n < 1 ? '?' : n, sel ? 'sel' : target ? 'target' : '');
+      k.num.material = badge(own, fogged || n < 1 ? '?' : n, sel ? 'sel' : target ? 'target' : '', isArmy(v.players[owner].army) ? v.players[owner].army : '');
       k.num.position.set(k.x, UP + lift + h + 0.1, k.z);
     });
     renderer.shadowMap.needsUpdate = true; dirty = true;

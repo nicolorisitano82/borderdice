@@ -8,6 +8,7 @@ import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, hol
 import { createBoard, PLAYER_COLORS, PLAYER_MARKS } from './board.js';
 import { drawMini, CONTINENT_COLORS } from './mini.js';
 import { createTable } from './table.js';
+import { ARMY_KEYS, isArmy, svgOf, LAUREL } from './armies.js';
 import { createMusic } from './music.js';
 import { dayOf, numberOf, validDay, dailyConfig, dailyResult, trendText, streakOf } from './daily.js';
 
@@ -26,7 +27,9 @@ const store = {
 };
 let toastTimer;
 function toast(text, ms = 3600) { const e = $('toast'); e.textContent = text; e.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove('show'), ms); }
-const mark = (color) => el(`span.mark${['white', 'yellow'].includes(color) ? '.dark' : ''}`, { style: `background:${PLAYER_COLORS[color]}`, 'aria-hidden': 'true' }, PLAYER_MARKS[color]);
+const dark = (color) => ['white', 'yellow'].includes(color);
+// a player's colour with the symbol of their army (games saved before the armies, and the neutral one, have a plain sign)
+const mark = ({ color, army }, sign = PLAYER_MARKS[color]) => { const e = el(`span.mark${dark(color) ? '.dark' : ''}`, { style: `background:${PLAYER_COLORS[color]}`, 'aria-hidden': 'true' }, isArmy(army) ? '' : sign); if (isArmy(army)) { e.innerHTML = svgOf(army); e.title = t('army.' + army); } return e; };
 const PAGE_TITLE = document.title; // as published, for search engines
 $('gameName').textContent = GAME_NAME;
 
@@ -81,13 +84,22 @@ function askRoomNick() {
   openDialog('nick', [head(t('nick.room')), form]);
   input.focus(); input.select();
 }
+// the army one would like to lead: '' = any. In a room the host's page sees to it that there are no two alike.
+const ARMY_KEY = 'borderdice.army';
+let army = isArmy(store.get(ARMY_KEY)) ? store.get(ARMY_KEY) : '';
+function askArmy(color, now, taken, then, any = true) { // taken: army -> who has it
+  const one = (a) => { const who = taken.get(a), b = el('button.army', { type: 'button', disabled: !!who, 'aria-pressed': String(a === now), onclick: () => { closeDialog(); then(a); } }, mark({ color, army: a }, '?'), el('span', {}, t('army.' + (a || 'any')), who && el('small', {}, who))); return b; };
+  openDialog('army', [head(t('army.title')), el('p.note', {}, t('army.note')), el('div.armies', {}, any && one(''), ARMY_KEYS.map(one))], { wide: true });
+}
+function setArmy(a) { army = a; store.set(ARMY_KEY, a || null); }
+const armyBtn = (color, a, label, onclick) => el('button.armybtn', { type: 'button', title: `${t('army.title')}: ${t('army.' + (a || 'any'))}`, 'aria-label': `${label}, ${t('army.title')}: ${t('army.' + (a || 'any'))}`, onclick }, mark({ color, army: a }, '?'));
 const withNick = (f) => (nick ? f() : askNick(f));
 $('nickChip').onclick = () => askNick();
 
 // --- screens ---------------------------------------------------------------------------------------
 let screen = 'home', ready = false;
 function show(name) {
-  screen = name;
+  screen = name; if (name !== 'game') gloryEnd?.(false);
   for (const s of ['home', 'wait', 'game']) $(s).hidden = s !== name;
   document.body.className = document.body.className.replace(/\bat-\w+/, '') + ` at-${name}`;
   if (name === 'home') { net?.listen(true); renderResume(); if (ready) renderDaily(); requestAnimationFrame(drawPreview); mapBehind(); } else net?.listen(false);
@@ -102,7 +114,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.8.2';
+const VERSION = '1.9.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -114,6 +126,7 @@ $('musicPop').addEventListener('beforetoggle', (e) => {
   const r = $('btnMusic').getBoundingClientRect(), s = $('musicPop').style, low = r.top > innerHeight / 2;
   s.right = `${Math.max(8, innerWidth - r.right)}px`; s.top = low ? 'auto' : `${r.bottom + 8}px`; s.bottom = low ? `${innerHeight - r.top + 8}px` : 'auto';
 });
+document.addEventListener('keydown', (e) => { if (gloryEnd && ['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); gloryEnd(true); } });
 document.addEventListener('keydown', (e) => { if (screen === 'game' && e.key.toLowerCase() === 'm' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input:not([type=range],[type=checkbox]), textarea, select')) setMusic({ on: !sound.on }); });
 const board = createBoard($('board'), { onPick: (id) => pick(id), onHover: tip });
 
@@ -159,9 +172,11 @@ function renderForm() {
   $('players').replaceChildren(...[2, 3, 4, 5, 6].map((n) => el('button', { type: 'button', 'aria-pressed': String(form.players === n), onclick: () => setForm({ players: n }) }, String(n))));
   for (const b of $('where').children) b.setAttribute('aria-pressed', String(b.dataset.v === form.where));
   const select = (opts, v, set, label) => { const s = el('select', { 'aria-label': label, onchange: () => { set(s.value); setForm({}); } }, opts.map(([x, n]) => el('option', { value: x }, n))); s.value = v; return s; };
+  const wishes = form.seats.slice(0, form.players).map((s, i) => (i ? s.army : army) || ''), shown = wishes.map((a, i) => (isArmy(a) && wishes.indexOf(a) === i ? a : ''));
+  const seatName = (i) => (form.seats[i].kind === 'human' && !i && nick ? nick : t('new.seat', { n: i + 1 }));
   $('seats').replaceChildren(...form.seats.slice(0, form.players).map((s, i) => {
     const label = t('new.seat', { n: i + 1 });
-    return el('div.seat', {}, mark(COLORS[i]), select([['human', i === 0 && nick ? nick : t('kind.human')], ['computer', t('kind.computer')]], s.kind, (v) => { s.kind = v; }, label),
+    return el('div.seat', {}, armyBtn(COLORS[i], shown[i], label, () => askArmy(COLORS[i], shown[i], new Map(shown.flatMap((a, j) => (a && j !== i ? [[a, seatName(j)]] : []))), (a) => { if (i) s.army = a; else setArmy(a); setForm({}); })), select([['human', i === 0 && nick ? nick : t('kind.human')], ['computer', t('kind.computer')]], s.kind, (v) => { s.kind = v; }, label),
       s.kind === 'computer' && select([1, 2, 3, 4, 5].map((n) => [n, t('level.' + n)]), s.level, (v) => { s.level = +v; }, label), s.kind === 'computer' && select(['balanced', 'aggressive', 'cautious'].map((n) => [n, t('style.' + n)]), s.style, (v) => { s.style = v; }, label));
   }));
   $('trucesField').hidden = form.players < 3;
@@ -195,7 +210,7 @@ $('go').onclick = () => {
   const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, truces: form.truces && form.players > 2, autoSetup: form.setup === '1', limit: +form.limit, ending: form.ending };
   if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, title: form.title, max: form.players, clock: +form.clock, fill: form.fill, public: form.public }); }); return; }
   let n = 0;
-  startLocal(cfg, form.seats.slice(0, form.players).map((s, i) => ({ ...s, name: s.kind === 'human' ? (i === 0 && nick ? nick : t('new.seat', { n: i + 1 })) : `Computer ${++n}` })));
+  startLocal(cfg, form.seats.slice(0, form.players).map((s, i) => ({ ...s, army: i ? s.army : army, name: s.kind === 'human' ? (i === 0 && nick ? nick : t('new.seat', { n: i + 1 })) : `Computer ${++n}` })));
 };
 const tab = (v) => { $('home').dataset.tab = v; $('tabRooms').setAttribute('aria-selected', String(v === 'rooms')); $('tabNew').setAttribute('aria-selected', String(v === 'new')); drawPreview(); };
 $('tabRooms').onclick = () => tab('rooms'); $('tabNew').onclick = () => tab('new');
@@ -306,7 +321,7 @@ function renderWait() {
     const s = room.seats[i];
     if (!s) return el('li.seat.free', {}, t(c.fill ? 'wait.fill' : 'wait.free'));
     const tags = [i === 0 && t('wait.hostTag'), i === room.you && t('wait.you'), !s.on && t('wait.off')].filter(Boolean).join(', ');
-    return el('li.seat', {}, mark(COLORS[i]), el('span.nm', {}, s.name, tags && el('small', {}, ` ${tags}`)), i === room.you && el('button', { type: 'button', onclick: askRoomNick }, t('nick.edit')), host && i > 0 && el('button', { type: 'button', 'aria-label': t('wait.kick', { n: s.name }), title: t('wait.kick', { n: s.name }), onclick: () => net.kick(i) }, '×'));
+    return el('li.seat', {}, i === room.you ? armyBtn(COLORS[i], s.army, s.name, () => askArmy(COLORS[i], s.army, new Map(room.seats.flatMap((x, j) => (x.army && j !== i ? [[x.army, x.name]] : []))), (a) => { setArmy(a); net.army(a); }, false)) : mark({ color: COLORS[i], army: s.army }), el('span.nm', {}, s.name, tags && el('small', {}, ` ${tags}`)), i === room.you && el('button', { type: 'button', onclick: askRoomNick }, t('nick.edit')), host && i > 0 && el('button', { type: 'button', 'aria-label': t('wait.kick', { n: s.name }), title: t('wait.kick', { n: s.name }), onclick: () => net.kick(i) }, '×'));
   }));
   const enough = room.seats.length > 1 || c.fill;
   $('waitStart').disabled = !enough;
@@ -334,7 +349,7 @@ const terr = (i) => { const o = G.map.territories[i]; return o ? placeName(o) : 
 const foesOf = (i, v = G.view) => G.map.territories[i].adj.filter((o) => v.owner[o] !== v.turn);
 const friendsOf = (i, v = G.view) => G.map.territories[i].adj.filter((o) => v.owner[o] === v.turn);
 
-function begin(mode, act) { G = { mode, act, view: null, map: null, deadline: 0, log: [], replay: null }; sel = {}; picked.clear(); qty = 1; showMission = true; document.body.classList.remove('replaying'); $('replay').hidden = true; closeDialog(); show('game'); }
+function begin(mode, act) { gloryEnd?.(false); G = { mode, act, view: null, map: null, deadline: 0, log: [], replay: null }; sel = {}; picked.clear(); qty = 1; showMission = true; document.body.classList.remove('replaying'); $('replay').hidden = true; closeDialog(); show('game'); }
 function receive(view, ev = [], left = null) {
   const before = G.view, map = mapOf(view);
   const mine = (v) => v && v.me != null && v.turn === v.me && v.phase !== 'over';
@@ -350,7 +365,7 @@ function receive(view, ev = [], left = null) {
   music.mood(view.phase === 'attack' ? 1 : view.phase === 'over' ? 0 : 0.35);
   if (mine(view) && !mine(before)) { say(t('n.turn')); notify(t('n.turn'), 'turn'); }
   render();
-  if (view.phase === 'over' && before?.phase !== 'over') setTimeout(showResult, before ? 1400 : 0);
+  if (view.phase === 'over' && before?.phase !== 'over') { if (before) setTimeout(glory, 1400, G); else showResult(); }
 }
 const okSeat = (n) => Number.isInteger(n) && n >= 0 && n < G.view.players.length, okTerr = (n) => Number.isInteger(n) && n >= 0 && n < G.map.size;
 function onEvent(e, v) {
@@ -384,7 +399,7 @@ function showClosing(e) {
 }
 function showDice(e) {
   const side = (seat, dice, lost) => { const color = G.view.players[seat]?.color || 'neutral', ink = ['white', 'yellow'].includes(color) ? '#10252b' : '#fff';
-    return el('div.side', {}, el('span.nm', {}, nameOf(seat)), el('div.d', {}, (Array.isArray(dice) ? dice : []).slice(0, 3).map((n) => el('span.die', { style: `background:${PLAYER_COLORS[color]}` }, (PIPS[n] || []).map((p) => el('i', { style: `background:${ink};grid-area:${Math.ceil(p / 3)}/${((p - 1) % 3) + 1}` }))))), el('span.loss', {}, lost ? t('dice.loss', { n: lost }) : '\u00a0')); };
+    return el('div.side', {}, el('span.nm', {}, mark(G.view.players[seat] || { color }), nameOf(seat)), el('div.d', {}, (Array.isArray(dice) ? dice : []).slice(0, 3).map((n) => el('span.die', { style: `background:${PLAYER_COLORS[color]}` }, (PIPS[n] || []).map((p) => el('i', { style: `background:${ink};grid-area:${Math.ceil(p / 3)}/${((p - 1) % 3) + 1}` }))))), el('span.loss', {}, lost ? t('dice.loss', { n: lost }) : '\u00a0')); };
   if (!okSeat(e.q)) return;
   $('dice').replaceChildren(side(e.p, e.a, e.la), el('div.mid', {}, [e.taken && t('dice.taken', { b: terr(e.to) }), e.rolls > 1 && t('dice.rolls', { n: e.rolls })].filter(Boolean).join(' · ')), side(e.q, e.d, e.ld));
   $('dice').classList.add('show'); clearTimeout(diceTimer); diceTimer = setTimeout(() => $('dice').classList.remove('show'), 2600);
@@ -469,7 +484,7 @@ function renderStrip(v) {
   $('strip').replaceChildren(...v.players.map((p, i) => {
     const off = G.mode === 'net' && room?.seats[i] && !room.seats[i].on;
     const note = !p.alive ? t('p.out') : p.gaveUp ? t('p.auto') : off ? t('p.away') : i === v.me && G.mode === 'net' ? t('wait.you') : '';
-    return el(`li.pl${v.turn === i && v.phase !== 'over' ? '.turn' : ''}${p.alive ? '' : '.out'}`, { 'aria-current': v.turn === i ? 'true' : null }, mark(p.color), el('span.nm', { title: nameOf(i) + (note ? ` (${note})` : '') }, nameOf(i), note && el('small', {}, ` ${note}`)), el('span.time', { id: v.turn === i ? 'time' : null }),
+    return el(`li.pl${v.turn === i && v.phase !== 'over' ? '.turn' : ''}${p.alive ? '' : '.out'}`, { 'aria-current': v.turn === i ? 'true' : null }, mark(p), el('span.nm', { title: nameOf(i) + (note ? ` (${note})` : '') }, nameOf(i), note && el('small', {}, ` ${note}`)), el('span.time', { id: v.turn === i ? 'time' : null }),
       el('span.nums', {}, el('span', { title: t('p.terr') }, el('b', {}, String(countOf(v, i))), unit('p.terr', 4)), el('span', { title: t('p.armies') }, el('b', {}, armiesText(v, i)), unit('p.armies', 3)), p.kind !== 'neutral' && el('span', { title: t('p.cards') }, el('b', {}, String(p.hand ?? 0)), unit('p.cards', 9)), (v.limit || v.rounds) > 0 && p.kind !== 'neutral' && el('span', { title: t('p.points') }, el('b', {}, String(pointsOf(v, i))), unit('p.points', 3))), pactText(v, i) && el('span.pact', { title: pactText(v, i) }, pactText(v, i, innerWidth <= 640)));
   }), ...((v.limit || v.rounds) && v.phase !== 'over' && !G.replay ? [el('li', { id: 'gameTime' })] : []));
   tickClock();
@@ -485,7 +500,7 @@ function renderTruces() {
   const o = offers[0], key = o && dlgKind !== 'truces' ? `${o.a}/${o.n}/${getLang()}` : '';
   if ($('offer').dataset.key !== key) { // kept while it does not change: the buttons do not lose the focus
     $('offer').dataset.key = key; $('offer').hidden = !key;
-    $('offer').replaceChildren(...(key ? [el('p', { id: 'offerText' }, mark(v.players[o.a].color), ' ', t('tr.asks', { p: nameOf(o.a), n: v.round + o.n })), el('div.row', {}, answerBtns(o.a))] : []));
+    $('offer').replaceChildren(...(key ? [el('p', { id: 'offerText' }, mark(v.players[o.a]), ' ', t('tr.asks', { p: nameOf(o.a), n: v.round + o.n })), el('div.row', {}, answerBtns(o.a))] : []));
   }
   if (dlgKind === 'truces') { if (on) $('truceBody')?.replaceChildren(...truceNodes()); else closeDialog(); }
 }
@@ -496,7 +511,7 @@ function truceNodes() {
     const side = !playing ? [] : allied(v, me, i) ? [el('button.danger', { type: 'button', disabled: !canBreak(v, me) || v.players[me].cards.length >= HAND_LIMIT, onclick: () => { act({ type: 'break' }); } }, t('tr.break', { n: breakCost(v, me) }))]
       : theirs ? answerBtns(i) : mine ? [el('span.note', {}, t('tr.waiting')), el('button', { type: 'button', onclick: () => G.deal({ type: 'withdraw', to: i }) }, t('tr.withdraw'))]
       : bar ? [el('span.note', {}, t(bar))] : [el('button.primary', { type: 'button', onclick: () => G.deal({ type: 'offer', to: i, n: truceFor }) }, t('tr.offer'))];
-    return el('li', {}, mark(v.players[i].color), el('div', {}, el('b', {}, nameOf(i)), el('small', {}, theirs ? t('tr.asks', { p: nameOf(i), n: v.round + theirs.n }) : pactText(v, i) || (v.shame[i] >= v.round ? t('tr.shame', { n: v.shame[i] }) : t('tr.free')))), el('div.row', {}, side));
+    return el('li', {}, mark(v.players[i]), el('div', {}, el('b', {}, nameOf(i)), el('small', {}, theirs ? t('tr.asks', { p: nameOf(i), n: v.round + theirs.n }) : pactText(v, i) || (v.shame[i] >= v.round ? t('tr.shame', { n: v.shame[i] }) : t('tr.free')))), el('div.row', {}, side));
   };
   return [playing && !truceOf(v, me) && el('div.field', {}, el('span.label', {}, t('tr.length')), el('div.seg', { role: 'group', 'aria-label': t('tr.length') }, TRUCE_ROUNDS.map((n) => el('button', { type: 'button', 'aria-pressed': String(truceFor === n), onclick: () => { truceFor = n; renderTruces(); } }, t('tr.until', { n: v.round + n }))))),
     el('ul.truces', {}, others.map(row)), el('p.note', {}, t('tr.rules', { n: SHAME_ROUNDS }))].filter(Boolean);
@@ -520,7 +535,7 @@ setInterval(tickClock, 500);
 function contRows(v) {
   return G.map.continents.map((c, i) => {
     const who = v.players.findIndex((_, s) => holdsContinent(v, s, c)), n = v.me == null ? null : c.territories.filter((x) => v.owner[x] === v.me).length;
-    return el(`div.cont${who >= 0 ? '.held' : ''}`, { title: who >= 0 ? nameOf(who) : '', 'data-c': i }, el('i', { style: `background:${CONTINENT_COLORS[i % CONTINENT_COLORS.length]}` }), el('span', {}, placeName(c), who >= 0 && ` ${PLAYER_MARKS[v.players[who].color]}`), el('span', {}, n == null ? String(c.territories.length) : `${n}/${c.territories.length}`), el('b', {}, `+${c.bonus}`));
+    return el(`div.cont${who >= 0 ? '.held' : ''}`, { title: who >= 0 ? nameOf(who) : '', 'data-c': i }, el('i', { style: `background:${CONTINENT_COLORS[i % CONTINENT_COLORS.length]}` }), el('span', {}, placeName(c), who >= 0 && mark(v.players[who])), el('span', {}, n == null ? String(c.territories.length) : `${n}/${c.territories.length}`), el('b', {}, `+${c.bonus}`));
   });
 }
 const renderLegend = (v) => $('legend').replaceChildren(...contRows(v));
@@ -612,7 +627,7 @@ document.addEventListener('keydown', (e) => {
 // --- panels ------------------------------------------------------------------------------------------------------
 function statsTable(v) {
   const cols = [...(v.limit || v.rounds ? [['p.points', (p, i) => (p.kind === 'neutral' ? '–' : pointsOf(v, i))]] : []), ['p.terr', (p, i) => countOf(v, i)], ['p.armies', (p, i) => armiesText(v, i)], ['p.income', (p, i) => (p.alive && p.kind !== 'neutral' ? incomeOf(v, i) : '–')], ['p.won', (p) => p.st.won], ['p.lost', (p) => p.st.lost], ['p.kills', (p) => p.st.kills], ['p.losses', (p) => p.st.losses], ['p.sets', (p) => p.st.sets]];
-  return el('div.scroll', {}, el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, t('p.name')), cols.map(([k]) => el('th', {}, t(k))))), el('tbody', {}, v.players.map((p, i) => el('tr', {}, el('td', {}, mark(p.color), ' ', nameOf(i)), cols.map(([, f]) => el('td', {}, String(f(p, i)))))))));
+  return el('div.scroll', {}, el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, t('p.name')), cols.map(([k]) => el('th', {}, t(k))))), el('tbody', {}, v.players.map((p, i) => el('tr', {}, el('td', {}, mark(p), ' ', nameOf(i)), cols.map(([, f]) => el('td', {}, String(f(p, i)))))))));
 }
 function openPanel(kind) {
   if (kind === 'rules') return showRules();
@@ -629,7 +644,7 @@ function openPanel(kind) {
   if (kind === 'stats') openDialog('stats', [head(t('pan.stats')), statsTable(v)], { wide: true });
   if (kind === 'log') openDialog('log', [head(t('pan.log')), el('ul.loglist', {}, G.log.slice(-150).reverse().map((l) => el(`li${l.turn ? '.t' : ''}`, {}, l.text)))]);
   if (kind === 'cont') openDialog('cont', [head(t('pan.cont')), el('div', { style: 'display:grid;gap:6px' }, contRows(v))]);
-  if (kind === 'list') openDialog('list', [head(t('pan.list')), el('p.note', {}, t('a.listHelp')), ...G.map.continents.map((c) => el('div', {}, el('h3', {}, `${placeName(c)} (+${c.bonus})`), el('div.terrs', {}, c.territories.map((i) => el('button', { type: 'button', 'aria-label': t('a.terr', { n: terr(i), c: placeName(c), p: nameOf(v.owner[i]), a: armiesAt(v, i) }) + signsOf(v, i).map((x) => ', ' + x).join(''), onclick: () => { closeDialog(); pick(i); $('bar').querySelector('button')?.focus(); } }, mark(v.players[v.owner[i]].color), terr(i), ...signsOf(v, i).map((x) => el('small', {}, x)), el('b', {}, armiesAt(v, i))))))) ], { wide: true });
+  if (kind === 'list') openDialog('list', [head(t('pan.list')), el('p.note', {}, t('a.listHelp')), ...G.map.continents.map((c) => el('div', {}, el('h3', {}, `${placeName(c)} (+${c.bonus})`), el('div.terrs', {}, c.territories.map((i) => el('button', { type: 'button', 'aria-label': t('a.terr', { n: terr(i), c: placeName(c), p: nameOf(v.owner[i]), a: armiesAt(v, i) }) + signsOf(v, i).map((x) => ', ' + x).join(''), onclick: () => { closeDialog(); pick(i); $('bar').querySelector('button')?.focus(); } }, mark(v.players[v.owner[i]]), terr(i), ...signsOf(v, i).map((x) => el('small', {}, x)), el('b', {}, armiesAt(v, i))))))) ], { wide: true });
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) openPanel(b.dataset.open); });
 function setHc(on) { document.body.classList.toggle('hc', on); store.set('borderdice.hc', on); }
@@ -650,17 +665,32 @@ function leaveGame() {
 // --- the end, and the replay -------------------------------------------------------------------------------------------
 // several people on one screen: say who won, "you" would be ambiguous
 const overTitle = (v) => (v.winner === v.me && !(G.mode === 'local' && v.players.filter((p) => p.kind === 'human').length > 1) ? t('over.you') : t(v.why === 'points' ? 'over.winPoints' : 'over.win', { n: nameOf(v.winner) }));
+// The triumph of the winner: banners, a laurel wreath, confetti and a fanfare; then the result. A tap skips it.
+let gloryEnd = null;
+function glory(game) {
+  if (G !== game || G.view?.phase !== 'over') return;
+  const v = G.view, w = v.players[v.winner], sign = () => (isArmy(w.army) ? svgOf(w.army) : PLAYER_MARKS[w.color]), ink = dark(w.color) ? '#10252b' : '#fff';
+  const still = store.get('borderdice.still') || matchMedia('(prefers-reduced-motion: reduce)').matches, drop = (tag) => { const e = el(tag); e.innerHTML = sign(); return e; };
+  const box = el(`div${still ? '.still' : ''}`, { id: 'glory', style: `--c:${PLAYER_COLORS[w.color]};--ink:${ink}`, onclick: () => gloryEnd?.(true) });
+  const wreath = el('div.wreath'); wreath.innerHTML = LAUREL;
+  const bits = still ? [] : Array.from({ length: innerWidth < 640 ? 45 : 80 }, (_, i) => { const e = i % 5 ? el('i') : drop('i'); e.style.cssText = `left:${(Math.random() * 100).toFixed(1)}%;animation-delay:${(Math.random() * 2.4).toFixed(2)}s;animation-duration:${(2.6 + Math.random() * 2).toFixed(2)}s;--s:${Math.round(Math.random() * 120 - 60)}px;${i % 5 ? `background:${['var(--c)', '#f0b944', '#fff'][i % 3]}` : 'color:#f0b944'}`; return e; });
+  box.append(el('div.rays'), ...['l', 'r'].map((s) => { const b = el(`div.banner.${s}`); b.append(drop('span')); return b; }), ...bits,
+    el('div.hero', { role: 'status' }, el('div.medal', {}, wreath, drop('div.sign')), el('h2', {}, overTitle(v)), isArmy(w.army) && el('p', {}, t('army.' + w.army))));
+  const timer = setTimeout(() => gloryEnd?.(true), still ? 2500 : 6000);
+  gloryEnd = (show) => { gloryEnd = null; clearTimeout(timer); box.remove(); if (show && G === game && G.view.phase === 'over') showResult(); };
+  closeDialog(); document.body.append(box); music.fanfare();
+}
 function showResult() {
   if (!G?.view || (G.view.phase !== 'over' && !G.daily)) return;
   if (G.daily) return showDaily();
   const v = G.view, w = v.players[v.winner], host = G.mode === 'local' || net.role === 'host', m = (i) => missionText(v.players[i].mission, v);
   const again = (fresh) => { closeDialog(); const next = fresh ? { seed: newSeed() } : {}; if (G.mode === 'net') net.start(next); else startLocal({ ...G.cfg, ...next }, G.cfg.players); };
   openDialog('over', [head(overTitle(v)),
-    el('p', {}, mark(w.color), ' ', v.why === 'points' ? t('over.points', { n: pointsOf(v, v.winner) }) : v.why === 'last' ? t('over.last') : t('over.mission', { m: m(v.winner).now(v.winner) })),
+    el('p', {}, mark(w), ' ', v.why === 'points' ? t('over.points', { n: pointsOf(v, v.winner) }) : v.why === 'last' ? t('over.last') : t('over.mission', { m: m(v.winner).now(v.winner) })),
     el('div.row', {}, host && !worldOf(v.seed) && el('button.primary', { type: 'button', onclick: () => again(true) }, t('over.newMap')), host && el(worldOf(v.seed) ? 'button.primary' : 'button', { type: 'button', onclick: () => again(false) }, t('over.again')),
       !host && net.role === 'guest' && el('button.primary', { type: 'button', onclick: (e) => { net.again(); e.target.disabled = true; e.target.textContent = t('over.asked'); } }, t('over.ask')),
       v.frames?.length > 1 && el('button', { type: 'button', onclick: startReplay }, t('over.replay')), el('button', { type: 'button', onclick: closeDialog }, t('over.map')), el('button', { type: 'button', onclick: leaveGame }, t('over.home'))),
-    seedLine(v), statsTable(v), v.missions && el('div', {}, el('h3', {}, t('over.missions')), el('ul', {}, v.players.flatMap((p, i) => (p.mission ? [el('li', { style: 'margin-top:5px' }, mark(p.color), ` ${nameOf(i)}: ${m(i).plain}`)] : []))))], { wide: true });
+    seedLine(v), statsTable(v), v.missions && el('div', {}, el('h3', {}, t('over.missions')), el('ul', {}, v.players.flatMap((p, i) => (p.mission ? [el('li', { style: 'margin-top:5px' }, mark(p), ` ${nameOf(i)}: ${m(i).plain}`)] : []))))], { wide: true });
   $('dlgBody').className = 'win';
 }
 let rpTimer = null;
@@ -729,7 +759,7 @@ const shareDaily = (day, r) => {
 };
 function startDaily() {
   const day = today(), { foes, ...c } = dailyConfig(day), cfg = { ...c, counts: day === dayOf() };
-  startLocal(cfg, [{ kind: 'human', name: nick || t('chat.me') }, ...foes.map((f, i) => ({ ...f, name: `Computer ${i + 1}` }))]);
+  startLocal(cfg, [{ kind: 'human', name: nick || t('chat.me'), army }, ...foes.map((f, i) => ({ ...f, name: `Computer ${i + 1}` }))]);
 }
 const savedDaily = () => { const sv = store.get(DAILY_GAME); return sv?.state && sv.cfg.daily === today() ? sv : null; };
 function resumeDaily() { const sv = savedDaily(); if (!sv) return startDaily(); try { openLocal(sv.cfg); table.restore(sv.state, sv.cfg); } catch (e) { console.error(e); store.set(DAILY_GAME, null); leaveGame(); } }
@@ -746,7 +776,7 @@ setInterval(() => { if (screen === 'home') renderDaily(); }, 60000);
 function showDaily() {
   const r = G?.daily, v = G?.view, day = G?.cfg.daily; if (!r) return;
   openDialog('over', [head(`${t('day.title')} #${numberOf(day)}`), el('p', { style: 'font-size:20px' }, el('b', {}, dailyText(r))),
-    r.how === 'beaten' && el('p', {}, mark(v.players[v.winner].color), ' ', t('over.mission', { m: missionText(v.players[v.winner].mission, v).now(v.winner) })),
+    r.how === 'beaten' && el('p', {}, mark(v.players[v.winner]), ' ', t('over.mission', { m: missionText(v.players[v.winner].mission, v).now(v.winner) })),
     trendRow(r), el('p.note', {}, t(r.practice ? 'day.practice' : 'day.tomorrow')),
     el('div.row', {}, el('button.primary', { type: 'button', onclick: () => shareDaily(day, r) }, t('day.share')), el('button', { type: 'button', onclick: () => { closeDialog(); startDaily(); } }, t('day.again')),
       v.frames?.length > 1 && el('button', { type: 'button', onclick: startReplay }, t('over.replay')), el('button', { type: 'button', onclick: closeDialog }, t('over.map')), el('button', { type: 'button', onclick: leaveGame }, t('over.home'))),
@@ -812,7 +842,7 @@ ready = true; translate(); show('home');
 addEventListener('beforeunload', () => net?.unload());
 try {
   const { createNet } = await import('./net.js'); // games on this screen work without it
-  net = createNet({ on, getNick: () => nick, getLang });
+  net = createNet({ on, getNick: () => nick, getArmy: () => army, getLang });
   net.listen(screen === 'home'); renderResume();
   const q = new URLSearchParams(location.search), code = (q.get('room') || q.get('watch') || '').toUpperCase();
   if (/^[A-Z2-9]{8}$/.test(code)) { if (net.saved()?.code === code) withNick(() => net.reopen()); else enter(code, !q.get('room')); }

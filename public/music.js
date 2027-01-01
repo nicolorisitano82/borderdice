@@ -74,6 +74,16 @@ export function createScore(rand = Math.random) {
   };
 }
 
+// for the winner: three bars in D major, brass and drums
+const tune = [[0, 3, 69], [3, 1, 69], [4, 4, 74], [8, 4, 78], [12, 3, 81], [15, 1, 78], [16, 6, 81], [22, 2, 79], [24, 4, 78], [28, 4, 76], [32, 15, 74]];
+export const FANFARE = [
+  ...tune.flatMap(([step, len, note]) => [{ voice: 'horn', step, len: len * 0.94, note, vel: 1 }, { voice: 'horn', step, len: len * 0.94, note: note - (note === 76 || note === 79 ? 3 : note === 74 ? 5 : 4), vel: 0.6 }]),
+  ...[[0, [62, 66, 57]], [16, [62, 66, 57]], [24, [61, 64, 57]], [32, [62, 66, 57]]].flatMap(([step, notes], i, all) => notes.map((note) => ({ voice: 'strings', step, len: (all[i + 1]?.[0] ?? 46) - step, note, vel: 0.7 }))),
+  ...[0, 4, 8, 12, 16, 24, 28, 32].map((step) => ({ voice: 'timpani', step, len: 4, note: step === 24 || step === 28 ? 45 : 38, vel: 0.85 })),
+  ...Array.from({ length: 16 }, (_, i) => ({ voice: 'snare', step: 24 + i / 2, len: 1, note: 0, vel: 0.15 + i * 0.03 })),
+  { voice: 'cymbal', step: 0, len: 16, note: 0, vel: 0.7 }, { voice: 'cymbal', step: 32, len: 15, note: 0, vel: 1 },
+];
+
 const hz = (note) => 440 * 2 ** ((note - 69) / 12);
 
 // The instruments. `ctx` can also be an OfflineAudioContext: that is how the sound is checked.
@@ -111,7 +121,7 @@ export function createBand(ctx, out) {
 // The ear hears loudness by ratios, so the volume is squared.
 export function createMusic() {
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
-  let ctx = null, out = null, band = null, score = null, next = 0, timer = 0, sleep = 0;
+  let ctx = null, out = null, march = null, band = null, score = null, next = 0, timer = 0, sleep = 0;
   let made = 0, clock = -1, movedAt = 0, kickedAt = 0, back = false; // is the sound really going on?
   let wanted = false, volume = 0.4, heat = 0.35, target = 0.35;
   const should = () => wanted && volume > 0 && !document.hidden;
@@ -128,7 +138,7 @@ export function createMusic() {
     try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch {} // mixes with other apps, obeys the silent switch
     made++;
     const c = ctx = new AC(); clock = -1; movedAt = performance.now(); next = 0;
-    out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); band = createBand(ctx, out); score ??= createScore();
+    out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); march = ctx.createGain(); march.connect(out); band = createBand(ctx, march); score ??= createScore();
     c.onstatechange = () => { if (c === ctx && c.state !== 'running' && !sleep) resume(); };
   };
   const tick = () => {
@@ -176,5 +186,7 @@ export function createMusic() {
     play(on) { if (wanted !== on) { wanted = on; update(); } },
     volume(v) { volume = Math.max(0, Math.min(1, v)); update(); },
     mood(x) { target = x; },
+    // the march makes way for the fanfare
+    fanfare() { if (!ctx || ctx.state !== 'running' || !should()) return; const g = ctx.createGain(), t = ctx.currentTime; march.gain.cancelScheduledValues(t); march.gain.setTargetAtTime(0, t, 0.1); g.connect(out); createBand(ctx, g)(FANFARE, t + 0.35); const end = t + 0.35 + BAR * 3; march.gain.setTargetAtTime(1, end, 0.5); setTimeout(() => g.disconnect(), (BAR * 3 + 4) * 1000); },
   };
 }

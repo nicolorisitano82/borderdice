@@ -282,8 +282,25 @@ for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocke
   assert.notEqual(s.turn, me);
 }
 
+// --- armies ---
+{
+  const { ARMY_KEYS, ARMIES, isArmy, dealArmies } = await import('../public/armies.js');
+  assert.ok(ARMY_KEYS.length >= 6 && !isArmy('constructor') && !isArmy(null));
+  for (const k of ARMY_KEYS) assert.ok(ARMIES[k].every((d) => /^[MLHVCAaZ\d. -]+$/.test(d)), k);
+  for (let i = 0; i < 200; i++) {
+    const wishes = Array.from({ length: 6 }, () => [undefined, '', 'nobody', 'romans', 'vikings', 'soviets'][Math.floor(Math.random() * 6)]), got = dealArmies(wishes);
+    assert.equal(new Set(got).size, 6); assert.ok(got.every(isArmy));
+    wishes.forEach((w, k) => { if (isArmy(w) && wishes.indexOf(w) === k) assert.equal(got[k], w, 'the first who asks gets it'); });
+  }
+  const s = newGame({ seed: 'A', size: 24, players: [{ kind: 'human', army: 'samurai' }, { kind: 'human', army: 'samurai' }] });
+  assert.equal(s.players[0].army, 'samurai'); assert.ok(isArmy(s.players[1].army) && s.players[1].army !== 'samurai'); assert.equal(s.players[2].army, undefined, 'not the neutral one');
+  assert.equal(viewFor(s, 1).players[0].army, 'samurai');
+}
+
 // --- music ---
 {
+  const { FANFARE } = await import('../public/music.js');
+  assert.ok(FANFARE.length > 10 && FANFARE.every((n) => n.step >= 0 && n.step + n.len <= 48 && n.vel > 0 && n.vel <= 1.1));
   const src = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
   assert.equal(src('../public/main.js').match(/VERSION = '(.+?)'/)[1], JSON.parse(src('../package.json')).version);
   const { createScore, STEPS } = await import('../public/music.js'), VOICES = ['strings', 'bass', 'horn', 'flute', 'pluck', 'timpani', 'snare', 'cymbal'];
