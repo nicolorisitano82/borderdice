@@ -65,7 +65,11 @@ html = must(html, '<title>Borderdice</title>', `<title>${TITLE}</title>
   <meta property="og:url" content="${SITE}/play/">
   <meta property="og:title" content="${TITLE}">
   <meta property="og:description" content="${DESC}">
-  <meta property="og:image" content="${SITE}/board.jpg">
+  <meta property="og:image" content="${SITE}/share.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Borderdice: conquer a new world every game. A 3D map with the armies of four players.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
