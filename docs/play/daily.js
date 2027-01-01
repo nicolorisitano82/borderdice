@@ -26,7 +26,7 @@ export function dailyConfig(day) {
   const seed = w.maps ? w.maps[Math.floor(n / 7) % w.maps.length] : day.replaceAll('-', '');
   return {
     daily: day, seed, size: sizeFor(seed, w.size), rounds: w.rounds, missions: w.goal === 'missions', capitals: w.goal === 'capitals', level: w.level,
-    fog: !!w.fog, blocked: !!w.blocked, centres: !!w.centres, truces: false, autoSetup: true, limit: 0, ending: 'round',
+    fog: !!w.fog, blocked: !!w.blocked, centres: !!w.centres, truces: false, autoSetup: true, limit: 0, ending: 'round', even: day > '2027-01-02', // the first two days were dealt before this rule
     foes: Array.from({ length: w.foes }, () => ({ kind: 'computer', level: w.level, style: STYLES[Math.floor(rand() * 3)] })),
   };
 }

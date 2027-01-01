@@ -154,6 +154,7 @@ const timed = (opt) => ready(3, { missions: false, ...opt });
   assert.ok(pass(s).some((e) => e.k === 'time' && e.n === 1));
   assert.equal(s.phase, 'reinforce', 'everybody plays the same number of turns');
   assert.notEqual(s.turn, first);
+  s.armies[s.owner.indexOf(0)]++; // no tie here: that is the next test
   const best = [0, 1, 2].sort((a, b) => pointsOf(s, b) - pointsOf(s, a) || armiesOf(s, b) - armiesOf(s, a))[0];
   pass(s);
   assert.deepEqual([s.phase, s.winner, s.why], ['over', best, 'points']);
@@ -297,12 +298,25 @@ for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocke
   assert.equal(viewFor(s, 1).players[0].army, 'samurai');
 }
 
+// --- a fair deal: at most half of a continent each ---
+for (const [seed, size, blocked] of [['equo1', 24], ['equo2', 24, true], ['equo3', 30], ['equo4', 42], ['equo5', 42, true], ['equo6', 60, true], ['equo7', 90], ['@europe', 60], ['@asia', 60, true], ['@oceania', 33], ['@southam', 42, true]]) for (let k = 0; k < 60; k++) {
+  const n = 2 + (k % (size < 30 ? 3 : 5)), s = newGame({ seed, size, blocked: !!blocked, autoSetup: true, players: Array.from({ length: n }, () => ({ kind: 'computer' })) });
+  for (const c of mapOf(s).continents) { const open = c.territories.filter((t) => s.owner[t] >= 0); s.players.forEach((_, p) => assert.ok(open.filter((t) => s.owner[t] === p).length <= Math.max(1, Math.floor(open.length / 2)), `${s.seed} ${s.size} ${n}`)); }
+  const held = s.players.map((_, p) => countOf(s, p)); assert.ok(Math.max(...held) - Math.min(...held) <= 1);
+}
+// --- a set number of rounds, with both endings ---
+for (const ending of ['round', 'dice']) for (let k = 0; k < 6; k++) {
+  const rng = seededRandom(ending + k), s = newGame({ seed: 'giri' + k, size: 42, missions: false, autoSetup: true, rounds: 8, ending, players: Array.from({ length: 4 }, () => ({ kind: 'computer', level: 2 })) }, rng);
+  for (let i = 0; s.phase !== 'over' && i < 20000; i++) apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, rng), rng);
+  assert.ok(s.phase === 'over' && s.why === 'points' && s.round >= 8 && s.round <= (ending === 'round' ? 10 : 60), `${ending} ${s.round} ${s.why}`);
+}
+
 // --- the story of the war ---
 {
   const { tellStory } = await import('../public/story.js'), { ARMY_KEYS } = await import('../public/armies.js'); let kinds = new Set();
   for (let k = 0; k < 14; k++) {
-    const n = 2 + (k % 5), s = newGame({ seed: k % 3 ? 'storia' + k : '@europe', size: 36, missions: k % 2 === 0, autoSetup: true, truces: true, blocked: k % 4 === 0, rounds: k % 2 ? 9 : 0, players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, kind: 'computer', level: 3, army: ARMY_KEYS[(k + i) % ARMY_KEYS.length] })) });
-    for (let i = 0; s.phase !== 'over' && i < 20000; i++) { const o = s.offers?.[0]; if (o) apply(s, o.b, answerTruce(viewFor(s, o.b), o.b, o.a)); else apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn)); }
+    const n = 2 + (k % 5), rng = seededRandom('storia' + k), s = newGame({ seed: k % 3 ? 'storia' + k : '@europe', size: 36, missions: k % 2 === 0, autoSetup: true, truces: true, blocked: k % 4 === 0, rounds: k % 2 ? 9 : 0, players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, kind: 'computer', level: 3, army: ARMY_KEYS[(k + i) % ARMY_KEYS.length] })) }, rng);
+    for (let i = 0; s.phase !== 'over' && i < 20000; i++) { const o = s.offers?.[0]; if (o) apply(s, o.b, answerTruce(viewFor(s, o.b), o.b, o.a, rng), rng); else apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, rng), rng); }
     assert.equal(s.phase, 'over'); const v = JSON.parse(JSON.stringify(viewFor(s, 0))); assert.ok(Array.isArray(v.saga)); for (const e of v.saga) kinds.add(e.k);
     for (const lang of ['it', 'en']) {
       const x = tellStory(v, lang), all = JSON.stringify([x.facts, x.why, x.who, x.place]);

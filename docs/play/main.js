@@ -4,7 +4,7 @@ import { createChat } from './chat.js';
 import { cleanNick, validNick, NICK_MAX } from './nick.js';
 import { GAME_NAME, RULES } from './text.js';
 import { generateMap, newSeed, cleanSeed, SEED_MAX, clampSize, worldOf, WORLD_KEYS, minSize, PRESETS, SIZE_MAX, continentCount } from './map.js';
-import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, holdsContinent, missionProgress, activeMission, COLORS, HAND_LIMIT, LIMITS, pointsIn, pointsOf, isSafe, closingTotal, mapOf, eventsFor, canBuild, roomFor, CENTRE_COST, barred, allied, truceOf, truceBar, canBreak, breakCost, TRUCE_ROUNDS, SHAME_ROUNDS } from './engine.js';
+import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, holdsContinent, missionProgress, activeMission, COLORS, HAND_LIMIT, LIMITS, ROUNDS, pointsIn, pointsOf, isSafe, closingTotal, mapOf, eventsFor, canBuild, roomFor, CENTRE_COST, barred, allied, truceOf, truceBar, canBreak, breakCost, TRUCE_ROUNDS, SHAME_ROUNDS } from './engine.js';
 import { createBoard, PLAYER_COLORS, PLAYER_MARKS } from './board.js';
 import { drawMini, CONTINENT_COLORS } from './mini.js';
 import { createTable } from './table.js';
@@ -114,7 +114,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -149,8 +149,8 @@ const sizeText = (seed, size) => (worldOf(seed) ? `${worldName(seed)}: ${t('new.
 // what a room or a game is played for, and with which optional rules
 const goalText = (c) => t(c.capitals ? 'new.capitals' : c.missions ? 'new.missions' : 'new.domination');
 const extrasText = (c) => ['fog', 'blocked', 'centres', 'truces'].filter((k) => c[k]).map((k) => t('new.' + k));
-// "45 min" and how it ends, for a room with a time limit
-const lengthText = (c) => (c.limit ? [t('new.min', { n: c.limit }), t(c.ending === 'dice' ? 'new.endDice' : 'new.endRound')] : []);
+// "45 min" or "10 rounds" and how it ends, for a room with a set length
+const lengthText = (c) => (c.limit || c.rounds ? [c.limit ? t('new.min', { n: c.limit }) : t('day.rounds', { n: c.rounds }), t(c.ending === 'dice' ? 'new.endDice' : 'new.endRound')] : []);
 const FORM_KEY = 'borderdice.form';
 const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, truces: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
 form.seed = newSeed(); if (!worldOf(form.world)) form.world = '';
@@ -182,10 +182,10 @@ function renderForm() {
   $('trucesField').hidden = form.players < 3;
   $('neutralNote').hidden = form.players !== 2;
   $('clock').replaceChildren(...[0, 60, 90, 120, 180].map((n) => el('option', { value: n }, n ? t('new.sec', { n }) : t('new.noClock'))));
-  $('limit').replaceChildren(...LIMITS.map((n) => el('option', { value: n }, n ? t('new.min', { n }) : t('new.noLimit'))));
+  $('limit').replaceChildren(el('option', { value: '0' }, t('new.noLimit')), el('optgroup', { label: t('new.byRounds') }, ROUNDS.map((n) => el('option', { value: `r${n}` }, t('day.rounds', { n })))), el('optgroup', { label: t('new.byTime') }, LIMITS.filter(Boolean).map((n) => el('option', { value: n }, t('new.min', { n })))));
   for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).value = form[k];
   $('endingField').hidden = $('limitNote').hidden = form.limit === '0';
-  $('limitNote').textContent = t(form.ending === 'dice' ? 'new.diceNote' : 'new.roundNote');
+  $('limitNote').textContent = t((form.limit[0] === 'r' ? 'new.r' : 'new.') + (form.ending === 'dice' ? 'diceNote' : 'roundNote'));
   for (const k of ['fog', 'blocked', 'centres', 'truces']) $(k).checked = form[k];
   if (document.activeElement !== $('title')) $('title').value = form.title;
   $('fill').checked = form.fill; $('public').checked = form.public;
@@ -207,7 +207,7 @@ $('where').onclick = (e) => { const b = e.target.closest('button'); if (b) setFo
 for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).onchange = (e) => setForm({ [k]: e.target.value });
 for (const k of ['fill', 'public', 'fog', 'blocked', 'centres', 'truces']) $(k).onchange = (e) => setForm({ [k]: e.target.checked });
 $('go').onclick = () => {
-  const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, truces: form.truces && form.players > 2, autoSetup: form.setup === '1', limit: +form.limit, ending: form.ending };
+  const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, truces: form.truces && form.players > 2, autoSetup: form.setup === '1', ...(form.limit[0] === 'r' ? { limit: 0, rounds: +form.limit.slice(1) } : { limit: +form.limit, rounds: 0 }), ending: form.ending };
   if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, title: form.title, max: form.players, clock: +form.clock, fill: form.fill, public: form.public }); }); return; }
   let n = 0;
   startLocal(cfg, form.seats.slice(0, form.players).map((s, i) => ({ ...s, army: i ? s.army : army, name: s.kind === 'human' ? (i === 0 && nick ? nick : t('new.seat', { n: i + 1 })) : `Computer ${++n}` })));
@@ -522,7 +522,7 @@ function tickGame() {
   const text = v.only ? 'pt.extra' : v.rounds && v.round < v.rounds ? 'pt.rounds' : total ? 'pt.closing' : v.endRound && v.round >= v.endRound && v.ending === 'round' ? 'pt.last' : v.endRound && v.round === v.endRound ? 'pt.lastDice' : v.endRound ? (v.round > v.endRound ? 'pt.lastDice' : 'pt.beforeLast') : left ? 'pt.left' : v.ending === 'dice' ? 'pt.beforeLast' : 'pt.last';
   if (G.mode === 'local' && table?.paused && text === 'pt.left' && e.textContent) return;
   e.classList.toggle('last', text !== 'pt.left');
-  e.replaceChildren(el('b', {}, t(text, { n: v.rounds ? v.round : total, m: v.rounds, t: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })));
+  e.replaceChildren(el('b', {}, t(text, { n: text === 'pt.rounds' ? v.round : total, m: v.rounds, t: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })));
 }
 function tickClock() {
   tickGame();

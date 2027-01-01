@@ -11,6 +11,7 @@ export const HAND_LIMIT = 7;        // with this many cards a set must be traded
 export const SET_VALUES = { artillery: 4, infantry: 6, cavalry: 8, mixed: 10, joker: 12 };
 export const SAFE_ROUNDS = 4;        // nobody can be eliminated before the end of this round
 export const LIMITS = [0, 15, 30, 45, 60, 90, 120];  // minutes of play, 0 = until somebody wins
+export const ROUNDS = [8, 10, 12, 15, 20];             // or a fixed number of rounds, then the points decide
 export const ENDINGS = ['round', 'dice'];            // when time is up: finish the round, or roll to close
 const MANY = 3;                     // who conquers this many territories in a turn may not roll to close
 const SYMBOLS = ['infantry', 'cavalry', 'artillery'];
@@ -184,7 +185,7 @@ export function missionProgress(s, seat, mission) { // { have, need }
 
 // --- a new game -----------------------------------------------------------------------------------
 // players: [{ name, kind: 'human' | 'computer', level, style }]
-export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false, truces = false, rounds = 0 }, rng = secureRandom) {
+export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false, truces = false, rounds = 0, even = true }, rng = secureRandom) {
   if (!Array.isArray(players) || players.length < 2 || players.length > MAX_PLAYERS) throw new Error('2 to 6 players');
   size = sizeFor(seed, size, players.length);
   const map = generateMap(seed, size, !!blocked), lands = map.territories.filter((t) => !t.blocked).map((t) => t.id);
@@ -200,7 +201,9 @@ export function newGame({ seed, size, players, missions = true, autoSetup = fals
   };
   // a look only: its own chance, so the dice of the game do not change
   dealArmies(players.map((p) => p.army), rngFrom(hashSeed(`armies/${s.id}`))).forEach((a, i) => { list[i].army = a; });
-  shuffle(lands.slice(), rng).forEach((t, i) => { s.owner[t] = i % list.length; });
+  const dealt = shuffle(lands.slice(), rng);
+  dealt.forEach((t, i) => { s.owner[t] = i % list.length; });
+  if (even) evenOut(s, map, dealt);
   list.forEach((p, i) => { p.left = Math.max(3, scale(START_ARMIES[players.length], map.playable) - countOf(s, i)); });
   s.deck = shuffle([...lands, size, size + 1], rng);
   if (capitals) { s.capitals = pickCapitals(s, map, rng); list.forEach((p) => { if (p.kind !== NEUTRAL) p.mission = { k: 'capitals' }; }); }
@@ -212,6 +215,20 @@ export function newGame({ seed, size, players, missions = true, autoSetup = fals
   if (autoSetup) startTurn(s, s.turn, []);
   else s.pool = Math.min(3, list[s.turn].left);
   return s;
+}
+// Nobody starts with more than half of a continent: what is too much is swapped with somebody else's
+// territory in another continent. Each swap removes an excess and makes none; no chance is involved.
+function evenOut(s, map, dealt) {
+  const home = [], cap = [], n = map.continents.map(() => s.players.map(() => 0));
+  map.continents.forEach((c, k) => { const open = c.territories.filter((t) => s.owner[t] >= 0); cap[k] = Math.max(1, Math.floor(open.length / 2)); for (const t of open) { home[t] = k; n[k][s.owner[t]]++; } });
+  for (const t of dealt) {
+    const a = s.owner[t], k = home[t];
+    if (n[k][a] <= cap[k]) continue;
+    const u = dealt.find((x) => s.owner[x] !== a && home[x] !== k && n[k][s.owner[x]] < cap[k] && n[home[x]][a] < cap[home[x]]);
+    if (u == null) continue;
+    const b = s.owner[u], j = home[u];
+    n[k][a]--; n[k][b]++; n[j][b]--; n[j][a]++; s.owner[t] = b; s.owner[u] = a;
+  }
 }
 // one capital each, as far from the others as the deal allows
 function pickCapitals(s, map, rng) {

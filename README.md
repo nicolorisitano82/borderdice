@@ -15,7 +15,7 @@
 - **Real maps**: Europe, Asia, Africa, North America, South America and Oceania, drawn from [Natural Earth](https://www.naturalearthdata.com/) (public domain) and simplified for play (`?seed=@europe`).
 - **Map seeds**: any text up to 12 characters, such as `20270101`. The same seed and the same size always give the same map. Share it as a link (`?seed=20270101&size=42`).
 - **Classic rules**: reinforcements, continent bonuses, up to three dice each, territory cards and sets, secret missions or total conquest. With two players a neutral army joins in. Nobody can be eliminated before the end of the fourth round.
-- **Timed games** (15 to 120 minutes): when time runs out, points decide. Either the round is completed, or the game goes on until a low roll of two dice closes it, as in tournaments.
+- **Games of a set length** (8 to 20 rounds, or 15 to 120 minutes): at the end, points decide. Either the round is completed, or the game goes on until a low roll of two dice closes it, as in tournaments.
 - **Optional rules**, in any mix: capture the capitals instead of secret missions, fog of war, impassable lands, production centres. The [complete rules](https://nicolorisitano82.github.io/borderdice/rules/) are online.
 - **Animated map**: reinforcements drop in, soldiers charge across the border, losses fly off, armies march. It can be turned off in the menu, and respects the system's reduced motion setting.
 - **Computer players**: 5 levels and 3 styles.
