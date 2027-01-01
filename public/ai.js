@@ -1,6 +1,6 @@
 // Computer player. chooseAction(view, seat) returns one action at a time from what that seat may
 // know (viewFor), so it never looks at other players' cards or missions.
-import { mapOf, setsIn, winChance, countOf, holdsContinent, activeMission, isSafe, pointsIn, pointsOf, closingTotal, roomFor, canBuild, HAND_LIMIT } from './engine.js';
+import { mapOf, setsIn, winChance, countOf, holdsContinent, activeMission, isSafe, pointsIn, pointsOf, closingTotal, roomFor, canBuild, barred, allied, truceOf, truceBar, canBreak, HAND_LIMIT } from './engine.js';
 
 export const LEVELS = [1, 2, 3, 4, 5];
 export const STYLES = ['balanced', 'aggressive', 'cautious'];
@@ -42,8 +42,8 @@ export function chooseAction(v, seat, rng = Math.random) {
   const mine = map.territories.map((t) => t.id).filter((t) => v.owner[t] === seat);
   const top = (list, score) => { let b = null, bs = -Infinity; for (const x of list) { const s = score(x); if (s > bs) { bs = s; b = x; } } return [b, bs]; };
   // the best target next to a territory, were it to hold `n` armies
-  const chance = (t, n) => { let b = { s: -1, to: null, p: 0 }; for (const o of foes(t)) { if (isSafe(v, o)) continue; const p = winChance(n - 1, v.armies[o]), s = p * value(o); if (s > b.s) b = { s, to: o, p }; } return b; };
-  const threat = (t) => foes(t).reduce((n, o) => n + (v.armies[o] - 1), 0) / (v.armies[t] + 1);
+  const chance = (t, n) => { let b = { s: -1, to: null, p: 0 }; for (const o of foes(t)) { if (barred(v, seat, o)) continue; const p = winChance(n - 1, v.armies[o]), s = p * value(o); if (s > b.s) b = { s, to: o, p }; } return b; };
+  const threat = (t) => foes(t).reduce((n, o) => n + (v.armies[o] - 1) * (allied(v, seat, v.owner[o]) ? 0.25 : 1), 0) / (v.armies[t] + 1);
 
   if (v.pending) {
     const { from, to, min, max } = v.pending, back = foes(from), ahead = foes(to);
@@ -58,6 +58,16 @@ export function chooseAction(v, seat, rng = Math.random) {
       const hand = v.players[seat].cards, sets = setsIn(hand, v.size, v.owner, seat);
       // good players wait for a richer set while the hand is short
       if (sets.length && v.traded !== v.turns && (hand.length >= 5 || sets[0].value >= (level >= 4 ? 8 : 4)) || hand.length >= HAND_LIMIT) return { type: 'trade', cards: sets[0].cards };
+      if (v.truces) {
+        // a truce that leaves nobody to attack, or that protects the player to destroy, is not worth keeping
+        const pact = truceOf(v, seat), friend = pact && (pact.a === seat ? pact.b : pact.a);
+        if (pact && canBreak(v, seat) && (!mine.some((t) => foes(t).some((o) => !barred(v, seat, o))) || (level >= 4 && P.mission?.k === 'kill' && P.mission.p === friend && countOf(v, friend) <= 4))) return { type: 'break' };
+        if (!pact && level >= 2 && v.asked !== v.turns && rng() < 0.3) { // make peace with the neighbour that threatens most
+          const near = v.players.map((_, i) => mine.reduce((n, t) => n + foes(t).reduce((k, o) => k + (v.owner[o] === i ? v.armies[o] : 0), 0), 0));
+          const [to, n] = top(v.players.map((_, i) => i).filter((i) => i !== seat && !truceBar(v, seat, i) && !v.offers.some((o) => o.a === i || o.b === i) && !(P.mission?.k === 'kill' && P.mission.p === i)), (i) => near[i]);
+          if (to != null && n > 0) return { type: 'offer', to, n: 1 + Math.floor(rng() * 3) };
+        }
+      }
     }
     const border = mine.filter((t) => foes(t).length), home = v.capitals?.[seat];
     const score = (b) => {
@@ -85,7 +95,7 @@ export function chooseAction(v, seat, rng = Math.random) {
     for (const from of mine) {
       if (v.armies[from] < 2) continue;
       for (const to of foes(from)) {
-        if (isSafe(v, to)) continue;
+        if (barred(v, seat, to)) continue;
         const p = winChance(v.armies[from] - 1, v.armies[to]);
         // once the card is safe, attack only when it is worth more; with huge armies, get moving
         let need = COURAGE[style] + (v.conquered ? 0.1 : 0) - (v.armies[from] > 25 ? 0.12 : 0) - Math.min(0.12, v.round / 400);
@@ -112,6 +122,20 @@ export function chooseAction(v, seat, rng = Math.random) {
     if (to != null) return { type: 'fortify', from, to, n };
   }
   return { type: 'end' };
+}
+
+// Answer to an offer of a truce from player `from`.
+export function answerTruce(v, seat, from, rng = Math.random) {
+  const { level, style, mission } = plan(v, seat), map = mapOf(v), share = (i) => countOf(v, i) / map.playable;
+  const yes = (() => {
+    if (truceBar(v, seat, from)) return false;
+    if (mission?.k === 'kill' && mission.p === from) return false;
+    if (level >= 3 && share(from) > 0.4) return false;            // the strongest must be stopped
+    const others = v.owner.some((o, t) => o === seat && map.territories[t].adj.some((n) => v.owner[n] !== seat && v.owner[n] !== from));
+    if (!others) return false;                                     // nobody else left to attack
+    return rng() < { cautious: 0.85, balanced: 0.65, aggressive: 0.4 }[style] + (share(seat) < share(from) ? 0.1 : 0);
+  })();
+  return { type: 'answer', to: from, yes };
 }
 
 // Used when a player's time runs out: finish what must be finished, then pass.

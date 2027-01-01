@@ -51,6 +51,56 @@ export const pointsIn = (s, t) => mapOf(s).territories[t].adj.length;
 export const pointsOf = (s, seat) => mapOf(s).territories.reduce((n, t) => n + (s.owner[t.id] === seat ? t.adj.length : 0), 0);
 // in the first rounds nobody can attack the last territory of a player, nor a capital still in its owner's hands
 export const isSafe = (s, t) => s.round <= SAFE_ROUNDS && s.players[s.owner[t]].kind !== NEUTRAL && (countOf(s, s.owner[t]) === 1 || s.capitals?.[s.owner[t]] === t);
+// --- truces (when s.truces is a list): two players cannot attack each other until the end of a round ---
+// One truce at a time each. Breaking it costs half of a turn's armies, and nobody deals with a traitor for a while.
+export const TRUCE_ROUNDS = [1, 2, 3];
+export const SHAME_ROUNDS = 3;
+const OFFERS = 3;                   // offers each player can make in a round
+const pairOf = (a, b) => `${Math.min(a, b)}-${Math.max(a, b)}`;
+export const truceOf = (s, seat) => s.truces?.find((x) => x.a === seat || x.b === seat) || null;
+export const allied = (s, a, b) => a !== b && !!s.truces?.some((x) => pairOf(x.a, x.b) === pairOf(a, b));
+export const barred = (s, seat, t) => isSafe(s, t) || allied(s, seat, s.owner[t]); // territories you cannot attack now
+export const breakCost = (s, seat) => Math.ceil(incomeOf(s, seat) / 2);
+export const canBreak = (s, seat) => s.turn === seat && s.phase === 'reinforce' && !!truceOf(s, seat) && s.pool >= breakCost(s, seat);
+// why two players cannot agree on a truce now, or null if they can
+export function truceBar(s, a, b) {
+  if (!s.truces || !plays(s.players[a]) || !plays(s.players[b]) || a === b || s.phase === 'setup' || s.phase === 'over' || s.players.filter(plays).length < 3) return 'err.noTruce';
+  if (truceOf(s, a) || truceOf(s, b)) return 'err.oneTruce';
+  if (s.shame[a] >= s.round || s.shame[b] >= s.round) return 'err.traitor';
+  if (s.rest[pairOf(a, b)] >= s.round) return 'err.restTruce';
+  return null;
+}
+// offers, answers and withdrawals: at any moment, also outside your turn
+function deal(s, seat, a, ev) {
+  const to = a.to;
+  must(s.truces && int(to) && to >= 0 && to < s.players.length && to !== seat, 'err.bad');
+  const drop = (x, y) => { const n = s.offers.length; s.offers = s.offers.filter((o) => o.a !== x || o.b !== y); return s.offers.length < n; };
+  if (a.type === 'withdraw') return must(drop(seat, to), 'err.noOffer');
+  if (a.type === 'answer') {
+    const o = s.offers.find((x) => x.a === to && x.b === seat);
+    must(o, 'err.noOffer');
+    if (a.yes !== true) { drop(to, seat); ev.push({ k: 'refuse', p: seat, q: to }); return; }
+    const no = truceBar(s, seat, to); must(!no, no);
+    const until = s.round + o.n;
+    s.truces.push({ a: to, b: seat, until });
+    s.offers = s.offers.filter((x) => ![to, seat].includes(x.a) && ![to, seat].includes(x.b));
+    ev.push({ k: 'truce', p: to, q: seat, n: until });
+    return;
+  }
+  const no = truceBar(s, seat, to); must(!no, no);
+  must(TRUCE_ROUNDS.includes(a.n), 'err.bad');
+  must(!s.offers.some((o) => pairOf(o.a, o.b) === pairOf(seat, to)), 'err.offered');
+  const made = s.made[seat]?.r === s.round ? s.made[seat].n : 0;
+  must(made < OFFERS, 'err.offers');
+  s.made[seat] = { r: s.round, n: made + 1 };
+  s.offers.push({ a: seat, b: to, n: a.n });
+  if (seat === s.turn) s.asked = s.turns;
+  ev.push({ k: 'offer', p: seat, q: to, n: a.n });
+}
+function endTruces(s, which, ev) {
+  for (const x of s.truces.filter(which)) { s.rest[pairOf(x.a, x.b)] = s.round; ev.push({ k: 'truceEnd', p: x.a, q: x.b }); }
+  s.truces = s.truces.filter((x) => !which(x));
+}
 // --- production centres (when s.centres is a list): elsewhere only one army for each territory and turn ---
 export const centreLimit = (s) => Math.round(mapOf(s).playable / 3);
 export const canBuild = (s, seat, t) => !!s.centres && s.phase === 'reinforce' && s.owner[t] === seat && s.pool >= CENTRE_COST && !s.centres.includes(t) && s.centres.length < centreLimit(s);
@@ -68,6 +118,8 @@ function sightOf(s, seat) {
 }
 // what a player hears of the events: nothing about armies they cannot see
 export function eventsFor(s, seat, ev) {
+  const hushed = (e) => ['offer', 'refuse'].includes(e.k) && e.p !== seat && e.q !== seat; // talks are private, truces are not
+  if (ev.some(hushed)) ev = ev.filter((e) => !hushed(e));
   if (!foggy(s)) return ev;
   const seen = sightOf(s, seat);
   return ev.flatMap((e) => {
@@ -131,7 +183,7 @@ export function missionProgress(s, seat, mission) { // { have, need }
 
 // --- a new game -----------------------------------------------------------------------------------
 // players: [{ name, kind: 'human' | 'computer', level, style }]
-export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false }, rng = secureRandom) {
+export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false, truces = false }, rng = secureRandom) {
   if (!Array.isArray(players) || players.length < 2 || players.length > MAX_PLAYERS) throw new Error('2 to 6 players');
   size = sizeFor(seed, size, players.length);
   const map = generateMap(seed, size, !!blocked), lands = map.territories.filter((t) => !t.blocked).map((t) => t.id);
@@ -141,6 +193,7 @@ export function newGame({ seed, size, players, missions = true, autoSetup = fals
   const s = {
     v: 1, id: Math.floor(rng() * 1e9).toString(36), seed: map.seed, size, missions: !!missions && !capitals, players: list, owner: new Array(size).fill(-1), armies: map.territories.map((t) => (t.blocked ? 0 : 1)), // owner -1: impassable
     blocked: !!blocked, fog: !!fog, centres: centres ? [] : null, placed: [], capitals: null,
+    truces: truces && players.length > 2 ? [] : null, offers: [], rest: {}, shame: list.map(() => 0), made: list.map(() => null),
     phase: 'setup', turn: 0, first: 0, round: 0, pool: 0, conquered: false, pending: null, deck: [], discard: [], winner: null, seq: 0, frames: [],
     limit: LIMITS.includes(limit) ? limit : 0, ending: ENDINGS.includes(ending) ? ending : 'round', played: 0, endRound: 0, taken: 0, // `played` (ms) is kept by the table
   };
@@ -188,6 +241,7 @@ function startTurn(s, seat, ev) {
   s.pool = incomeOf(s, seat);
   s.turns = (s.turns || 0) + 1;
   if (!s.round) s.round = 1;
+  if (s.truces) s.offers = s.offers.filter((o) => o.a !== seat); // an offer lasts until its author's next turn
   ev.push({ k: 'turn', p: seat, n: s.pool });
   frame(s);
   checkWin(s, ev);
@@ -212,7 +266,7 @@ function endTurn(s, ev) {
     if (winOnPoints(s, ev)) return;
     s.endRound = s.round + 1;
   }
-  if (wrap) s.round++;
+  if (wrap) { s.round++; if (s.truces) endTruces(s, (x) => x.until < s.round, ev); }
   startTurn(s, nextSeat(s, s.turn), ev);
 }
 // Most points, then most armies. Still tied: one more round between those players only, or, when the
@@ -247,6 +301,7 @@ const must = (ok, why) => { if (!ok) throw new Error(why); };
 export function apply(s, seat, a, rng = secureRandom) {
   must(a && typeof a === 'object', 'err.bad');
   must(s.phase !== 'over', 'err.over');
+  if (['offer', 'answer', 'withdraw'].includes(a.type)) { const ev = []; must(int(seat) && plays(s.players[seat]), 'err.bad'); deal(s, seat, a, ev); s.seq++; return ev; }
   must(seat === s.turn, 'err.turn');
   const map = mapOf(s), me = s.players[seat], ev = [], T = s.size;
   const terr = (t) => { must(int(t) && t >= 0 && t < T, 'err.bad'); return t; };
@@ -287,6 +342,18 @@ export function apply(s, seat, a, rng = secureRandom) {
       placed(s, seat);
       break;
     }
+    case 'break': {
+      must(truceOf(s, seat), 'err.noOffer');
+      must(s.phase === 'reinforce', 'err.phase');
+      must(me.cards.length < HAND_LIMIT, 'err.mustTrade');
+      must(canBreak(s, seat), 'err.break');
+      const x = truceOf(s, seat), n = breakCost(s, seat);
+      s.truces = s.truces.filter((y) => y !== x); s.offers = s.offers.filter((o) => o.a !== seat && o.b !== seat);
+      s.pool -= n; s.shame[seat] = s.round + SHAME_ROUNDS;
+      ev.push({ k: 'betray', p: seat, q: x.a === seat ? x.b : x.a, n });
+      placed(s, seat);
+      break;
+    }
     case 'trade': {
       must(s.phase === 'reinforce', 'err.phase');
       must(!s.traded || s.traded !== s.turns || me.cards.length >= HAND_LIMIT, 'err.tradedOnce');
@@ -309,6 +376,7 @@ export function apply(s, seat, a, rng = secureRandom) {
       must(map.territories[from].adj.includes(to), 'err.notNear');
       must(s.armies[from] > 1, 'err.oneArmy');
       must(!isSafe(s, to), 'err.safe');
+      must(!allied(s, seat, s.owner[to]), 'err.truce');
       const dice = a.dice == null ? 3 : a.dice, victim = s.owner[to], foe = s.players[victim];
       must(int(dice) && dice >= 1 && dice <= 3, 'err.bad');
       // to the end: keep rolling while three dice are possible (or as many as at the start, if fewer)
@@ -332,6 +400,7 @@ export function apply(s, seat, a, rng = secureRandom) {
         foe.alive = false; foe.killedBy = seat;
         me.cards.push(...foe.cards); foe.cards = [];
         ev.push({ k: 'out', p: victim, by: seat });
+        if (s.truces) { const two = s.players.filter(plays).length < 3; s.offers = two ? [] : s.offers.filter((o) => o.a !== victim && o.b !== victim); endTruces(s, (x) => two || x.a === victim || x.b === victim, ev); } // between the last two there is no peace
         if (s.limit && s.ending === 'round' && s.reshuffled) s.sudden = true; // from the second deck on, an elimination ends the game
       }
       if (min === max) occupy(s, seat, max, ev);
@@ -383,11 +452,12 @@ function occupy(s, seat, n, ev) {
 
 // What one player (or a spectator, seat null) may know.
 export function viewFor(s, seat) {
-  const over = s.phase === 'over', { deck, discard, frames, players, ...pub } = s;
+  const over = s.phase === 'over', { deck, discard, frames, players, made, ...pub } = s;
   const seen = foggy(s) ? sightOf(s, seat) : null; // hidden armies are sent as 0, with their territories in `hidden`
   return {
     ...pub, owner: s.owner.slice(), armies: s.armies.map((n, t) => (!seen || seen.has(t) ? n : 0)), hidden: seen ? s.owner.flatMap((o, t) => (o >= 0 && !seen.has(t) ? [t] : [])) : [],
-    pending: s.pending && (!seen || seat === s.turn) ? { ...s.pending } : null, centres: s.centres && s.centres.slice(), placed: (s.placed || []).slice(), capitals: s.capitals && s.capitals.slice(), me: seat, deckLeft: deck.length,
+    pending: s.pending && (!seen || seat === s.turn) ? { ...s.pending } : null, centres: s.centres && s.centres.slice(), placed: (s.placed || []).slice(), capitals: s.capitals && s.capitals.slice(), me: seat,
+    ...(s.truces && { truces: s.truces.map((x) => ({ ...x })), offers: s.offers.filter((o) => o.a === seat || o.b === seat).map((o) => ({ ...o })), rest: { ...s.rest }, shame: s.shame.slice() }), deckLeft: deck.length,
     players: players.map((p, i) => ({ ...p, st: { ...p.st }, cards: i === seat ? p.cards.slice() : null, hand: p.cards.length, mission: i === seat || over ? p.mission : null })),
     ...(over ? { frames } : {}),
   };

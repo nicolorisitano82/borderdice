@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { generateMap, clampSize, cleanSeed, validSeed, newSeed, SEED_MAX, SIZE_MAX, WORLD_KEYS, sizeFor } from '../public/map.js';
-import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf, isSafe, pointsOf, eventsFor } from '../public/engine.js';
-import { chooseAction, autoAction } from '../public/ai.js';
+import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf, isSafe, pointsOf, eventsFor, truceOf, allied, truceBar, breakCost } from '../public/engine.js';
+import { chooseAction, autoAction, answerTruce } from '../public/ai.js';
 import { cleanNick, validNick, uniqueNick } from '../public/nick.js';
 import { parseAnnouncement } from '../public/lobby.js';
 
@@ -279,6 +279,51 @@ for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocke
   const s = ready(3), me = s.turn;
   for (let k = 0; k < 50 && s.turn === me; k++) apply(s, me, autoAction(viewFor(s, me), me));
   assert.notEqual(s.turn, me);
+}
+
+// --- truces ---
+{
+  const start = (n = 4) => newGame({ seed: 'PACT', size: 42, missions: false, autoSetup: true, truces: true, players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, kind: 'human' })) }, seededRandom('pact'));
+  assert.equal(start(2).truces, null, 'not with two players');
+  const s = start(), me = s.turn, [x, y, z] = [1, 2, 3].map((k) => (me + k) % 4), rng = seededRandom('p');
+  const ev = apply(s, x, { type: 'offer', to: y, n: 2 }, rng); // not their turn
+  assert.equal(eventsFor(s, z, ev).length, 0); assert.equal(eventsFor(s, y, ev).length, 1);
+  assert.equal(viewFor(s, z).offers.length, 0); assert.equal(viewFor(s, y).offers.length, 1); assert.ok(!('made' in viewFor(s, y)));
+  assert.throws(() => apply(s, y, { type: 'offer', to: x, n: 1 }, rng), /err.offered/);
+  assert.throws(() => apply(s, z, { type: 'answer', to: x, yes: true }, rng), /err.noOffer/);
+  assert.throws(() => apply(s, x, { type: 'offer', to: z, n: 9 }, rng), /err.bad/);
+  apply(s, me, { type: 'offer', to: z, n: 1 }, rng);
+  apply(s, y, { type: 'answer', to: x, yes: true }, rng); apply(s, z, { type: 'answer', to: me, yes: true }, rng);
+  assert.ok(allied(s, x, y) && allied(s, me, z) && !allied(s, me, x));
+  assert.equal(truceOf(s, x).until, 3); assert.equal(truceBar(s, me, x), 'err.oneTruce');
+  const map = mapOf(s), near = (a, b) => map.territories.flatMap((t) => (s.owner[t.id] === a ? t.adj.filter((o) => s.owner[o] === b).map((o) => [t.id, o]) : []))[0];
+  const [from, to] = near(me, z); s.armies[from] += 5;
+  const before = s.pool, cost = breakCost(s, me), saved = JSON.parse(JSON.stringify(s));
+  apply(s, me, { type: 'place', t: from, n: s.pool }, rng);
+  assert.throws(() => apply(s, me, { type: 'attack', from, to }, rng), /err.truce/);
+  assert.throws(() => apply(s, me, { type: 'break' }, rng), /err.phase/);
+  apply(saved, me, { type: 'break' }, rng); // the other way: betray first, then attack
+  assert.equal(saved.pool, before - cost); assert.equal(truceBar(saved, me, z), 'err.traitor');
+  apply(saved, me, { type: 'place', t: from, n: saved.pool }, rng); apply(saved, me, { type: 'attack', from, to }, rng);
+  for (let k = 0; k < 400 && s.round < 3; k++) apply(s, s.turn, autoAction(viewFor(s, s.turn), s.turn), rng);
+  assert.ok(!allied(s, me, z) && allied(s, x, y)); assert.equal(truceBar(s, me, z), 'err.restTruce', 'agreed in round 1 for 1 more: over after round 2, a pause in round 3');
+  for (let k = 0; k < 400 && s.round < 4; k++) apply(s, s.turn, autoAction(viewFor(s, s.turn), s.turn), rng);
+  assert.equal(s.truces.length, 0); assert.equal(truceBar(s, me, z), null);
+}
+{ // whole games between computers that make, keep and break truces
+  let made = 0, broken = 0;
+  for (let g = 0; g < 12; g++) {
+    const n = 3 + (g % 4), rng = seededRandom('peace' + g), s = newGame({ seed: 'PEACE' + g, size: 42, truces: true, autoSetup: true, missions: g % 2 === 0, fog: g % 3 === 0, players: Array.from({ length: n }, (_, i) => ({ kind: 'computer', level: 2 + ((g + i) % 4), style: ['balanced', 'aggressive', 'cautious'][i % 3] })) }, rng);
+    for (let k = 0; k < 60000 && s.phase !== 'over'; k++) {
+      const ev = apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, rng), rng);
+      for (const o of s.offers.slice()) ev.push(...apply(s, o.b, answerTruce(viewFor(s, o.b), o.b, o.a, rng), rng));
+      made += ev.filter((e) => e.k === 'truce').length; broken += ev.filter((e) => e.k === 'betray').length;
+      for (const e of ev) if (e.k === 'battle') assert.ok(!allied(s, e.p, e.q));
+      assert.ok(s.truces.every((x) => s.players[x.a].alive && s.players[x.b].alive && x.until >= s.round));
+    }
+    assert.equal(s.phase, 'over', `game ${g} with truces ends`);
+  }
+  assert.ok(made > 10 && broken > 0, `${made} truces, ${broken} broken`);
 }
 
 // --- real maps ---

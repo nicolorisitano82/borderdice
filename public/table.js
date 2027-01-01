@@ -1,7 +1,7 @@
 // The table: owns the game state, plays the computer's turns and keeps the turn clock.
 // Used for local games and by the host of a room. No DOM and no network here.
 import { newGame, apply, viewFor } from './engine.js';
-import { chooseAction, autoAction } from './ai.js';
+import { chooseAction, autoAction, answerTruce } from './ai.js';
 
 const PACE = { setup: 140, place: 420, attack: 900, other: 520 };
 
@@ -27,6 +27,17 @@ export function createTable({ onChange = () => {}, isAway = () => false } = {}) 
     }
     onChange(ev);
     schedule();
+    answer();
+  }
+  // computers think about a truce for a moment, whoever's turn it is
+  let thinking = null;
+  function answer() {
+    if (thinking || closed || paused || !s.offers?.some((o) => s.players[o.b].kind === 'computer')) return;
+    thinking = setTimeout(() => {
+      thinking = null;
+      const o = !closed && !paused && s.phase !== 'over' && s.offers.find((x) => s.players[x.b].kind === 'computer');
+      if (o) changed(apply(s, o.b, answerTruce(viewFor(s, o.b), o.b, o.a)));
+    }, 1300);
   }
   function schedule() {
     clearTimeout(timer);
@@ -59,6 +70,6 @@ export function createTable({ onChange = () => {}, isAway = () => false } = {}) 
     rename(seat, name) { if (s?.players[seat]) s.players[seat].name = name; },
     pause(on) { count(); paused = on; changed([]); },
     wake: schedule,
-    close() { closed = true; clearTimeout(timer); clearInterval(ticker); },
+    close() { closed = true; clearTimeout(timer); clearTimeout(thinking); clearInterval(ticker); },
   };
 }

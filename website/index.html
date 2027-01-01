@@ -39,6 +39,7 @@ nav { display: flex; gap: 22px; justify-content: flex-end; font-weight: 600; } n
 #map { width: 100%; aspect-ratio: 1.6; display: block; }
 form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 14px; }
 label { display: grid; gap: 4px; font-size: 14px; color: var(--soft); flex: 1 1 150px; } input, select { min-height: 46px; width: 100%; font: inherit; color: var(--ink); background: #0c3540; border: 1px solid #4b8290; border-radius: 8px; padding: 8px 12px; }
+select { appearance: none; -webkit-appearance: none; padding-right: 36px; background: #0c3540 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5' fill='none' stroke='%23b9d0cf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center / 11px; }
 #info { margin: 10px 0 0; font-size: 15px; color: var(--soft); max-width: none; }
 .turn { background: #e9e0c8; color: var(--dark); } .turn ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(20px, 3vw, 44px); margin-top: 30px; } .turn li { border-top: 4px solid var(--dark); padding-top: 14px; } .turn li p { margin-top: 6px; }
 .dice { display: flex; gap: 5px; margin: 14px 0 4px; align-items: center; font-size: 15px; font-weight: 600; } .dice b { width: 34px; height: 34px; border-radius: 7px; display: grid; place-items: center; color: #fff; background: #c23f30; font-size: 18px; } .dice b.d { background: #2f6fbd; } .dice span { width: 76px; }
@@ -105,6 +106,7 @@ h1 small { display: block; font: 700 clamp(22px, 2.6vw, 30px)/1.2 var(--head); m
       <div><dt>Fog of war</dt><dd>You only see the armies next to your borders. The computer plays by the same rule.</dd></div>
       <div><dt>Impassable lands</dt><dd>Mountains close some territories, and the map gets new bottlenecks.</dd></div>
       <div><dt>Production centres</dt><dd>Build them for three armies. Only there can you gather as many reinforcements as you like.</dd></div>
+      <div><dt>Truces</dt><dd>Agree not to attack each other for a few rounds. You can break your word, at a price.</dd></div>
       <div><dt>Timed games</dt><dd>From 15 minutes to two hours. When time runs out, points decide the winner.</dd></div>
       <div><dt>Dice to close</dt><dd>The tournament ending: after the last round, a low roll of two dice ends the game.</dd></div>
     </dl>

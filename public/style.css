@@ -142,3 +142,11 @@ body.hc { --panel: #000; --raise: #0b1a1f; --line: #fff; --muted: #e4eeee; } bod
 .extras b::after { content: '.'; }
 @media (max-width: 820px) { body.at-wait #chat { bottom: max(10px, env(safe-area-inset-bottom)); } #wait { padding-bottom: 72px; } }
 body[data-map=real] .random, body[data-map=real] #reroll, body[data-map=random] #worldNote { display: none; } #world { width: 100%; }
+/* drop-down menus: our own arrow, away from the edge */
+select { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5' fill='none' stroke='%23b9d0cf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 13px center; background-size: 11px; padding-right: 34px; text-overflow: ellipsis; }
+.seat select { padding-right: 28px; background-position: right 10px center; }
+/* truces */
+.pl .pact { grid-column: 2 / -1; font-size: 12px; color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.truces { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; } .truces li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; background: var(--raise); border-radius: 10px; padding: 8px 12px; } .truces b, .truces small { display: block; overflow-wrap: anywhere; } .truces small { color: var(--muted); } .truces .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; max-width: 250px; }
+#offer { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); width: min(400px, calc(100vw - 24px)); background: var(--panel); border: 2px solid var(--gold); border-radius: 12px; padding: 12px 16px; display: grid; gap: 10px; z-index: 5; } #offer[hidden] { display: none; } #offer p { margin: 0; } #offer .row { display: flex; gap: 8px; }
+@media (max-width: 640px) { .truces li { grid-template-columns: 26px minmax(0, 1fr); } .truces .row { grid-column: 1 / -1; justify-content: flex-start; max-width: none; } #tools button { padding-inline: 10px; font-size: 14px; } }

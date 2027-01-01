@@ -74,6 +74,7 @@
           <label class="check"><input type="checkbox" id="fog"> <span><b data-i18n="new.fog"></b> <span data-i18n="new.fogNote"></span></span></label>
           <label class="check"><input type="checkbox" id="blocked"> <span><b data-i18n="new.blocked"></b> <span data-i18n="new.blockedNote"></span></span></label>
           <label class="check"><input type="checkbox" id="centres"> <span><b data-i18n="new.centres"></b> <span data-i18n="new.centresNote"></span></span></label>
+          <label class="check" id="trucesField"><input type="checkbox" id="truces"> <span><b data-i18n="new.truces"></b> <span data-i18n="new.trucesNote"></span></span></label>
         </fieldset>
         <div class="field online"><label for="title"><span data-i18n="new.title"></span></label><input id="title" maxlength="48" autocomplete="off" data-i18n-placeholder="new.titlePh"></div>
         <label class="check online"><input type="checkbox" id="fill" checked> <span data-i18n="new.fill"></span></label>
@@ -101,7 +102,8 @@
   <div id="game" hidden>
     <ul id="strip"></ul>
     <div id="dice" aria-hidden="true"></div>
-    <div id="tools"><button type="button" data-open="mission" id="btnMission" data-i18n="pan.mission"></button><button type="button" data-open="menu" data-i18n="pan.menu"></button></div>
+    <div id="offer" role="alertdialog" aria-labelledby="offerText" hidden></div>
+    <div id="tools"><button type="button" data-open="truces" id="btnTruces" hidden></button><button type="button" data-open="mission" id="btnMission" data-i18n="pan.mission"></button><button type="button" data-open="menu" data-i18n="pan.menu"></button></div>
     <aside id="secret"><div id="secretBody"></div></aside>
     <div id="legend"></div>
     <section id="bar" aria-live="off"></section>

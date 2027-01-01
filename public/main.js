@@ -4,7 +4,7 @@ import { createChat } from './chat.js';
 import { cleanNick, validNick, NICK_MAX } from './nick.js';
 import { GAME_NAME, RULES } from './text.js';
 import { generateMap, newSeed, cleanSeed, SEED_MAX, clampSize, worldOf, WORLD_KEYS, minSize, PRESETS, SIZE_MAX, continentCount } from './map.js';
-import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, holdsContinent, missionProgress, activeMission, COLORS, HAND_LIMIT, LIMITS, pointsIn, pointsOf, isSafe, closingTotal, mapOf, eventsFor, canBuild, roomFor, CENTRE_COST } from './engine.js';
+import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, holdsContinent, missionProgress, activeMission, COLORS, HAND_LIMIT, LIMITS, pointsIn, pointsOf, isSafe, closingTotal, mapOf, eventsFor, canBuild, roomFor, CENTRE_COST, barred, allied, truceOf, truceBar, canBreak, breakCost, TRUCE_ROUNDS, SHAME_ROUNDS } from './engine.js';
 import { createBoard, PLAYER_COLORS, PLAYER_MARKS } from './board.js';
 import { drawMini, CONTINENT_COLORS } from './mini.js';
 import { createTable } from './table.js';
@@ -111,11 +111,11 @@ const sizeText = (seed, size) => (worldOf(seed) ? `${worldName(seed)}: ${t('new.
 // --- new game form -----------------------------------------------------------------------------------
 // what a room or a game is played for, and with which optional rules
 const goalText = (c) => t(c.capitals ? 'new.capitals' : c.missions ? 'new.missions' : 'new.domination');
-const extrasText = (c) => ['fog', 'blocked', 'centres'].filter((k) => c[k]).map((k) => t('new.' + k));
+const extrasText = (c) => ['fog', 'blocked', 'centres', 'truces'].filter((k) => c[k]).map((k) => t('new.' + k));
 // "45 min" and how it ends, for a room with a time limit
 const lengthText = (c) => (c.limit ? [t('new.min', { n: c.limit }), t(c.ending === 'dice' ? 'new.endDice' : 'new.endRound')] : []);
 const FORM_KEY = 'borderdice.form';
-const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
+const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, truces: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
 form.seed = newSeed(); if (!worldOf(form.world)) form.world = '';
 const formSeed = () => form.world || form.seed;
 function drawPreview() { if (screen === 'home' && $('preview').clientWidth) drawMini($('preview'), generateMap(formSeed(), form.size, form.blocked)); }
@@ -140,13 +140,14 @@ function renderForm() {
     return el('div.seat', {}, mark(COLORS[i]), select([['human', i === 0 && nick ? nick : t('kind.human')], ['computer', t('kind.computer')]], s.kind, (v) => { s.kind = v; }, label),
       s.kind === 'computer' && select([1, 2, 3, 4, 5].map((n) => [n, t('level.' + n)]), s.level, (v) => { s.level = +v; }, label), s.kind === 'computer' && select(['balanced', 'aggressive', 'cautious'].map((n) => [n, t('style.' + n)]), s.style, (v) => { s.style = v; }, label));
   }));
+  $('trucesField').hidden = form.players < 3;
   $('neutralNote').hidden = form.players !== 2;
   $('clock').replaceChildren(...[0, 60, 90, 120, 180].map((n) => el('option', { value: n }, n ? t('new.sec', { n }) : t('new.noClock'))));
   $('limit').replaceChildren(...LIMITS.map((n) => el('option', { value: n }, n ? t('new.min', { n }) : t('new.noLimit'))));
   for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).value = form[k];
   $('endingField').hidden = $('limitNote').hidden = form.limit === '0';
   $('limitNote').textContent = t(form.ending === 'dice' ? 'new.diceNote' : 'new.roundNote');
-  for (const k of ['fog', 'blocked', 'centres']) $(k).checked = form[k];
+  for (const k of ['fog', 'blocked', 'centres', 'truces']) $(k).checked = form[k];
   if (document.activeElement !== $('title')) $('title').value = form.title;
   $('fill').checked = form.fill; $('public').checked = form.public;
   $('go').textContent = t(form.where === 'online' ? 'new.host' : 'new.start');
@@ -165,9 +166,9 @@ $('seedCopy').onclick = () => copyMap(form.seed, form.size);
 $('title').oninput = (e) => { if (!e.isComposing) setForm({ title: cleanNick(e.target.value) }); };
 $('where').onclick = (e) => { const b = e.target.closest('button'); if (b) setForm({ where: b.dataset.v }); };
 for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).onchange = (e) => setForm({ [k]: e.target.value });
-for (const k of ['fill', 'public', 'fog', 'blocked', 'centres']) $(k).onchange = (e) => setForm({ [k]: e.target.checked });
+for (const k of ['fill', 'public', 'fog', 'blocked', 'centres', 'truces']) $(k).onchange = (e) => setForm({ [k]: e.target.checked });
 $('go').onclick = () => {
-  const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, autoSetup: form.setup === '1', limit: +form.limit, ending: form.ending };
+  const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, truces: form.truces && form.players > 2, autoSetup: form.setup === '1', limit: +form.limit, ending: form.ending };
   if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, title: form.title, max: form.players, clock: +form.clock, fill: form.fill, public: form.public }); }); return; }
   let n = 0;
   startLocal(cfg, form.seats.slice(0, form.players).map((s, i) => ({ ...s, name: s.kind === 'human' ? (i === 0 && nick ? nick : t('new.seat', { n: i + 1 })) : `Computer ${++n}` })));
@@ -331,7 +332,7 @@ function onEvent(e, v) {
   if (!['start', 'time', 'tie'].includes(e.k) && !okSeat(e.p)) return;
   for (const k of ['t', 'from', 'to']) if (k in e && !okTerr(e[k])) return;
   const color = v.players[e.p]?.color, x = (o = {}) => ({ p: e.p == null ? '' : nameOf(e.p), n: e.n, d: Array.isArray(e.d) ? e.d.slice(0, 2).join(' + ') : '', a: terr(e.from ?? e.t), b: terr(e.to), x: e.la, y: e.ld, q: okSeat(e.q) ? nameOf(e.q) : '', ...o });
-  const key = { turn: 'log.turn', place: 'log.place', trade: 'log.trade', card: 'log.card', move: 'log.move', out: 'log.out', win: 'log.win', gaveUp: 'log.gaveUp', build: 'log.build', took: 'log.took', start: 'log.start', time: v.ending === 'dice' ? 'log.timeDice' : 'log.time', tie: 'log.tie', noClose: 'log.noClose', close: e.ok ? 'log.closed' : 'log.close' }[e.k] || (e.k === 'battle' ? (e.taken ? 'log.taken' : 'log.battle') : null);
+  const key = { turn: 'log.turn', place: 'log.place', trade: 'log.trade', card: 'log.card', move: 'log.move', out: 'log.out', win: 'log.win', gaveUp: 'log.gaveUp', build: 'log.build', took: 'log.took', offer: 'log.offer', refuse: 'log.refuse', truce: 'log.truce', truceEnd: 'log.truceEnd', betray: 'log.betray', start: 'log.start', time: v.ending === 'dice' ? 'log.timeDice' : 'log.time', tie: 'log.tie', noClose: 'log.noClose', close: e.ok ? 'log.closed' : 'log.close' }[e.k] || (e.k === 'battle' ? (e.taken ? 'log.taken' : 'log.battle') : null);
   if (e.k === 'out') { e = { ...e, p: e.by, q: e.p }; if (!okSeat(e.p)) return; }
   if (key) { G.log.push({ text: t(key, x({ p: e.p == null ? '' : nameOf(e.p), q: okSeat(e.q) ? nameOf(e.q) : '' })), turn: e.k === 'turn' }); if (G.log.length > 400) G.log.shift(); if (e.k !== 'place') say(G.log.at(-1).text); }
   const count = (n) => (Number.isInteger(n) && n > 0 ? n : 1);
@@ -341,6 +342,8 @@ function onEvent(e, v) {
   if (e.k === 'build') board.raise(e.t, color);
   if (e.k === 'close') showClosing(e);
   if (e.k === 'time' || e.k === 'tie') toast(G.log.at(-1).text);
+  if (['truce', 'truceEnd', 'betray'].includes(e.k) || (e.k === 'refuse' && e.q === v.me)) toast(G.log.at(-1).text, 5000);
+  if (e.k === 'offer' && e.q === v.me) notify(G.log.at(-1).text, 'truce');
   if (e.k === 'trade' && e.p !== v.me) toast(t('log.trade', x()));
   if (e.k === 'out') toast(t('log.out', x({ p: nameOf(e.p), q: nameOf(e.q) })));
 }
@@ -385,6 +388,7 @@ function pick(i) {
   if (v.phase === 'attack') {
     if (mine) { if (v.armies[i] < 2) toast(t('err.oneArmy')); else sel = sel.from === i ? {} : { from: i }; }
     else if (isSafe(v, i)) toast(t('err.safe'));
+    else if (barred(v, v.me, i)) toast(t('err.truce'));
     else if (sel.from == null) { // an enemy first: attack from the strongest neighbour
       const best = G.map.territories[i].adj.filter((o) => v.owner[o] === v.me && v.armies[o] > 1).sort((a, b) => v.armies[b] - v.armies[a])[0];
       if (best != null) sel = { from: best, to: i }; else toast(t('err.notNear'));
@@ -418,7 +422,7 @@ function drawBoard() {
   let targets = null, ui = {};
   if (on) {
     if (v.pending) ui = { from: v.pending.from, to: v.pending.to };
-    else if (v.phase === 'attack' && sel.from != null) targets = new Set(foesOf(sel.from).filter((o) => !isSafe(v, o)));
+    else if (v.phase === 'attack' && sel.from != null) targets = new Set(foesOf(sel.from).filter((o) => !barred(v, v.me, o)));
     else if (v.phase === 'fortify' && sel.from != null) targets = new Set(friendsOf(sel.from));
     else if (v.phase === 'setup' || v.phase === 'reinforce') targets = new Set(v.owner.flatMap((o, i) => (o === v.me && (building ? canBuild(v, v.me, i) : roomFor(v, i) > 0) ? [i] : [])));
     else targets = new Set(v.owner.flatMap((o, i) => (o === v.me && v.armies[i] > 1 && (v.phase === 'fortify' ? friendsOf(i) : foesOf(i)).length ? [i] : [])));
@@ -431,7 +435,7 @@ function render() {
   if (!G?.view) return;
   const v = G.replay ? G.replay.view : G.view;
   drawBoard();
-  renderStrip(v); renderLegend(v); renderSecret(); renderBar();
+  renderStrip(v); renderLegend(v); renderSecret(); renderBar(); renderTruces();
   layout();
 }
 // "12 terr.", and only "12t" on phones
@@ -441,9 +445,36 @@ function renderStrip(v) {
     const off = G.mode === 'net' && room?.seats[i] && !room.seats[i].on;
     const note = !p.alive ? t('p.out') : p.gaveUp ? t('p.auto') : off ? t('p.away') : i === v.me && G.mode === 'net' ? t('wait.you') : '';
     return el(`li.pl${v.turn === i && v.phase !== 'over' ? '.turn' : ''}${p.alive ? '' : '.out'}`, { 'aria-current': v.turn === i ? 'true' : null }, mark(p.color), el('span.nm', { title: nameOf(i) + (note ? ` (${note})` : '') }, nameOf(i), note && el('small', {}, ` ${note}`)), el('span.time', { id: v.turn === i ? 'time' : null }),
-      el('span.nums', {}, el('span', { title: t('p.terr') }, el('b', {}, String(countOf(v, i))), unit('p.terr', 4)), el('span', { title: t('p.armies') }, el('b', {}, armiesText(v, i)), unit('p.armies', 3)), p.kind !== 'neutral' && el('span', { title: t('p.cards') }, el('b', {}, String(p.hand ?? 0)), unit('p.cards', 9)), v.limit > 0 && p.kind !== 'neutral' && el('span', { title: t('p.points') }, el('b', {}, String(pointsOf(v, i))), unit('p.points', 3))));
+      el('span.nums', {}, el('span', { title: t('p.terr') }, el('b', {}, String(countOf(v, i))), unit('p.terr', 4)), el('span', { title: t('p.armies') }, el('b', {}, armiesText(v, i)), unit('p.armies', 3)), p.kind !== 'neutral' && el('span', { title: t('p.cards') }, el('b', {}, String(p.hand ?? 0)), unit('p.cards', 9)), v.limit > 0 && p.kind !== 'neutral' && el('span', { title: t('p.points') }, el('b', {}, String(pointsOf(v, i))), unit('p.points', 3))), pactText(v, i) && el('span.pact', { title: pactText(v, i) }, pactText(v, i, innerWidth <= 640)));
   }), ...(v.limit && v.phase !== 'over' && !G.replay ? [el('li', { id: 'gameTime' })] : []));
   tickClock();
+}
+// --- truces: offers can be made and answered at any moment ---
+const friendOf = (v, i) => { const x = truceOf(v, i); return x ? (x.a === i ? x.b : x.a) : null; };
+const pactText = (v, i, short = false) => (!G.replay && v.truces && friendOf(v, i) != null ? t(short ? 'tr.short' : 'tr.with', { q: nameOf(friendOf(v, i)), n: truceOf(v, i).until }) : '');
+let truceFor = 2; // rounds
+const answerBtns = (from) => [el('button.primary', { type: 'button', onclick: () => G.deal({ type: 'answer', to: from, yes: true }) }, t('tr.yes')), el('button', { type: 'button', onclick: () => G.deal({ type: 'answer', to: from, yes: false }) }, t('tr.no'))];
+function renderTruces() {
+  const v = G.view, on = !!v.truces && !G.replay && v.phase !== 'over', offers = on && v.me != null ? v.offers.filter((o) => o.b === v.me) : [];
+  $('btnTruces').hidden = !on; $('btnTruces').textContent = t('tr.title') + (offers.length ? ` (${offers.length})` : '');
+  const o = offers[0], key = o && dlgKind !== 'truces' ? `${o.a}/${o.n}/${getLang()}` : '';
+  if ($('offer').dataset.key !== key) { // kept while it does not change: the buttons do not lose the focus
+    $('offer').dataset.key = key; $('offer').hidden = !key;
+    $('offer').replaceChildren(...(key ? [el('p', { id: 'offerText' }, mark(v.players[o.a].color), ' ', t('tr.asks', { p: nameOf(o.a), n: v.round + o.n })), el('div.row', {}, answerBtns(o.a))] : []));
+  }
+  if (dlgKind === 'truces') { if (on) $('truceBody')?.replaceChildren(...truceNodes()); else closeDialog(); }
+}
+function truceNodes() {
+  const v = G.view, me = v.me, playing = me != null && v.players[me].alive, others = v.players.flatMap((p, i) => (p.alive && p.kind !== 'neutral' && i !== me ? [i] : []));
+  const row = (i) => {
+    const mine = v.offers.find((o) => o.a === me && o.b === i), theirs = v.offers.find((o) => o.a === i && o.b === me), bar = playing && truceBar(v, me, i);
+    const side = !playing ? [] : allied(v, me, i) ? [el('button.danger', { type: 'button', disabled: !canBreak(v, me) || v.players[me].cards.length >= HAND_LIMIT, onclick: () => { act({ type: 'break' }); } }, t('tr.break', { n: breakCost(v, me) }))]
+      : theirs ? answerBtns(i) : mine ? [el('span.note', {}, t('tr.waiting')), el('button', { type: 'button', onclick: () => G.deal({ type: 'withdraw', to: i }) }, t('tr.withdraw'))]
+      : bar ? [el('span.note', {}, t(bar))] : [el('button.primary', { type: 'button', onclick: () => G.deal({ type: 'offer', to: i, n: truceFor }) }, t('tr.offer'))];
+    return el('li', {}, mark(v.players[i].color), el('div', {}, el('b', {}, nameOf(i)), el('small', {}, theirs ? t('tr.asks', { p: nameOf(i), n: v.round + theirs.n }) : pactText(v, i) || (v.shame[i] >= v.round ? t('tr.shame', { n: v.shame[i] }) : t('tr.free')))), el('div.row', {}, side));
+  };
+  return [playing && !truceOf(v, me) && el('div.field', {}, el('span.label', {}, t('tr.length')), el('div.seg', { role: 'group', 'aria-label': t('tr.length') }, TRUCE_ROUNDS.map((n) => el('button', { type: 'button', 'aria-pressed': String(truceFor === n), onclick: () => { truceFor = n; renderTruces(); } }, t('tr.until', { n: v.round + n }))))),
+    el('ul.truces', {}, others.map(row)), el('p.note', {}, t('tr.rules', { n: SHAME_ROUNDS }))].filter(Boolean);
 }
 function tickGame() {
   const e = $('gameTime'), v = G?.view; if (!e || !v) return;
@@ -568,6 +599,7 @@ function openPanel(kind) {
     el('button', { type: 'button', onclick: showRules }, t('ui.rules')), el('button', { type: 'button', onclick: () => setHc(!document.body.classList.contains('hc')) }, t('pan.hc')),
     el('button', { type: 'button', 'aria-pressed': String(!store.get('borderdice.still')), onclick: () => { setStill(!store.get('borderdice.still')); closeDialog(); } }, t(store.get('borderdice.still') ? 'pan.animOn' : 'pan.animOff')),
     el('button', { type: 'button', onclick: () => { setLang(getLang() === 'it' ? 'en' : 'it'); closeDialog(); } }, getLang() === 'it' ? 'English' : 'Italiano'), el('button.danger', { type: 'button', onclick: askLeave }, t('pan.leave'))), seedLine(v)]);
+  if (kind === 'truces') { openDialog('truces', [head(t('tr.title')), el('div', { id: 'truceBody', style: 'display:grid;gap:14px;grid-template-columns:minmax(0,1fr)' }, truceNodes())]); renderTruces(); }
   if (kind === 'stats') openDialog('stats', [head(t('pan.stats')), statsTable(v)], { wide: true });
   if (kind === 'log') openDialog('log', [head(t('pan.log')), el('ul.loglist', {}, G.log.slice(-150).reverse().map((l) => el(`li${l.turn ? '.t' : ''}`, {}, l.text)))]);
   if (kind === 'cont') openDialog('cont', [head(t('pan.cont')), el('div', { style: 'display:grid;gap:6px' }, contRows(v))]);
@@ -612,7 +644,7 @@ function startReplay() {
 }
 function frameAt(k) {
   const f = G.view.frames[k];
-  G.replay = { view: { ...G.view, turn: f.p, me: null, phase: 'attack', centres: null, owner: f.b.map((x) => Math.floor(x / 1000)), armies: f.b.map((x) => x % 1000) } };
+  G.replay = { view: { ...G.view, turn: f.p, me: null, phase: 'attack', centres: null, truces: null, owner: f.b.map((x) => Math.floor(x / 1000)), armies: f.b.map((x) => x % 1000) } };
   for (const [i, p] of (G.replay.view.players = G.view.players.map((x) => ({ ...x }))).entries()) { p.alive = G.replay.view.owner.includes(i); p.hand = 0; }
   $('rpAt').value = k; $('rpText').textContent = t('rp.turn', { a: k + 1, b: G.view.frames.length, n: nameOf(f.p) });
   render();
@@ -631,6 +663,7 @@ const LOCAL_KEY = 'borderdice.local';
 let table = null, holder = null; // holder: the person holding the device, when several share it
 function openLocal(cfg) {
   table?.close(); endReplay(); begin('local', (a) => { const seat = table.state.turn; try { table.act(seat, a); } catch (e) { sent = false; toast(t(e.message)); } });
+  G.deal = (a) => { const seat = G.view.me; if (seat != null) try { table.act(seat, a); } catch (e) { toast(t(e.message)); } };
   G.cfg = cfg; room = null; holder = null;
   const t0 = table = createTable({ onChange: (ev) => {
     if (table !== t0) return;
@@ -676,7 +709,7 @@ const on = {
     if (!r.started) { if (screen !== 'wait') show('wait'); renderWait(); } else if (G?.view) render();
   },
   game(view, ev, left) {
-    if (!G || G.mode !== 'net' || ev.some((e) => e.k === 'start')) { endReplay(); begin('net', (a) => net.act(a)); if (ev.length) notify(t('n.start'), 'start'); }
+    if (!G || G.mode !== 'net' || ev.some((e) => e.k === 'start')) { endReplay(); begin('net', (a) => net.act(a)); G.deal = (a) => net.act(a); if (ev.length) notify(t('n.start'), 'start'); }
     receive(view, ev, left);
     if (view.phase === 'over' && ev.length) notify(t('n.over'), 'over');
   },
