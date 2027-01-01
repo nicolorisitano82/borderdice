@@ -114,7 +114,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.11.1';
+const VERSION = '1.12.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -867,5 +867,6 @@ try {
   const q = new URLSearchParams(location.search), code = (q.get('room') || q.get('watch') || '').toUpperCase();
   if (/^[A-Z2-9]{8}$/.test(code)) { if (net.saved()?.code === code) withNick(() => net.reopen()); else enter(code, !q.get('room')); }
 } catch (e) { console.error(e); $('relay').textContent = t('net.unavailable'); }
+if (window.__TAURI__) import('./update.js').then((u) => onLangChange(u.startUpdates({ version: VERSION, t, el, head, openDialog, closeDialog, toast, store, button: $('updates'), atHome: () => screen === 'home' && !dlg.open }))).catch(console.error); // the desktop app
 if (new URLSearchParams(location.search).has('rules')) showRules();
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.BORDERDICE = { music, get G() { return G; }, get table() { return table; }, get net() { return net; }, board, pick, act }; // for tests

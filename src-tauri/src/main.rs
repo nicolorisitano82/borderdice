@@ -1,6 +1,9 @@
 // Borderdice for the desktop: a window around the same page as the website, with its files inside.
-// The page gets no access to the system (there are no capabilities): what it needs is done here.
+// The page gets no access to the system (there are no capabilities): what it needs is done here, and the
+// only things it can ask for are the two steps of an update.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod update;
 
 use std::path::{Path, PathBuf};
 use tauri::{
@@ -36,6 +39,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .manage(update::Ready::default())
+        .invoke_handler(tauri::generate_handler![update::update_download, update::update_open])
         .setup(|app| {
             let (links, windows, files) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
             let saved = std::sync::Mutex::new(None::<PathBuf>); // a Mac does not say where a finished download is

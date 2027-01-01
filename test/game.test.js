@@ -328,6 +328,15 @@ for (const ending of ['round', 'dice']) for (let k = 0; k < 6; k++) {
   assert.ok(['battle', 'stand', 'truce', 'out'].every((k) => kinds.has(k)), [...kinds].join());
 }
 
+// --- updates of the desktop app ---
+{
+  const { newer, offerOf } = await import('../public/update.js');
+  assert.ok(newer('1.12.0', '1.9.3') && newer('v2.0.0', '1.99.99') && newer('1.2.1', '1.2') && !newer('1.2', '1.2.0') && !newer('1.11.1', '1.12.0'));
+  const names = ['Borderdice-mac.dmg', 'Borderdice-mac.dmg.sha256'], rel = (x = {}) => ({ tag_name: 'v1.13.0', assets: names.map((name) => ({ name, size: 3.9e6 })), ...x });
+  assert.deepEqual(offerOf(rel(), '1.12.0', false), { version: '1.13.0', mb: '3.9' });
+  for (const [r, v, w] of [[rel(), '1.13.0', false], [rel(), '1.12.0', true], [rel({ assets: [{ name: names[0] }] }), '1.12.0', false], [rel({ tag_name: 'v1.13.0/../x' }), '1.12.0', false], [rel({ prerelease: true }), '1.12.0', false], [{ message: 'rate limit' }, '1.12.0', false], [null, '1.12.0', false]]) assert.equal(offerOf(r, v, w), null);
+}
+
 // --- music ---
 {
   const { FANFARE } = await import('../public/music.js');

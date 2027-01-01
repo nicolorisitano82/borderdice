@@ -28,7 +28,8 @@ jobs:
         shell: bash
         run: |
           mkdir out && cp ${{ matrix.files }} "out/Borderdice-${{ matrix.name == 'mac' && 'mac.dmg' || 'windows-setup.exe' }}"
-          ls -la out
+          (cd out && for f in *; do (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f") > "$f.sha256"; done)
+          ls -la out && cat out/*.sha256
       - uses: actions/upload-artifact@v7
         with: { name: 'borderdice-${{ matrix.name }}', path: out/* }
       - name: Add it to the release
