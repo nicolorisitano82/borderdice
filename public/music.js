@@ -112,9 +112,23 @@ export function createBand(ctx, out) {
 export function createMusic() {
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   let ctx = null, out = null, band = null, score = null, next = 0, timer = 0, sleep = 0;
+  let clock = -1, movedAt = 0, kickedAt = 0, back = false; // is the sound really going on?
   let wanted = false, volume = 0.4, heat = 0.35, target = 0.35;
   const should = () => wanted && volume > 0 && !document.hidden;
+  // iPhones stop the sound when the page leaves the screen, and may leave it stuck or silent afterwards, even if it
+  // says "running". Stopping and starting it again wakes it up; if its clock stands still, a tap makes a new one.
+  const stuck = (ms) => ctx.currentTime === clock && performance.now() - movedAt > ms;
+  const resume = () => { if (ctx && should()) ctx.resume().catch(() => {}); };
+  const kick = () => { kickedAt = performance.now(); ctx.suspend().catch(() => {}).then(resume); resume(); };
+  const open = () => {
+    const c = ctx = new AC(); clock = -1; movedAt = performance.now(); next = 0;
+    out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); band = createBand(ctx, out); score ??= createScore();
+    c.onstatechange = () => { if (c === ctx && c.state !== 'running') resume(); };
+  };
   const tick = () => {
+    if (!should()) return;
+    if (ctx.currentTime !== clock) { clock = ctx.currentTime; movedAt = performance.now(); }
+    else if (stuck(1200) && performance.now() - kickedAt > 2000) kick();
     if (ctx.state !== 'running') return;
     if (next < ctx.currentTime) next = ctx.currentTime + 0.08;
     while (next < ctx.currentTime + 0.6) { heat += Math.max(-0.2, Math.min(0.35, target - heat)); band(score.bar(heat), next); next += BAR; }
@@ -125,17 +139,26 @@ export function createMusic() {
     if (should()) {
       if (!ctx) {
         if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-        ctx = new AC(); out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); band = createBand(ctx, out); score = createScore();
+        open();
       }
-      clearTimeout(sleep); sleep = 0; ctx.resume().catch(() => {});
+      clearTimeout(sleep); sleep = 0; resume();
       fade(volume * volume * 1.6, 0.12);
       if (!timer) timer = setInterval(tick, 150);
     } else if (ctx && !sleep) {
       fade(0, 0.08); sleep = setTimeout(() => { sleep = 0; clearInterval(timer); timer = 0; ctx.suspend().catch(() => {}); }, 450);
     }
   }
-  for (const k of ['pointerup', 'keydown']) addEventListener(k, () => { if (should() && ctx?.state !== 'running') update(); }, { passive: true });
-  document.addEventListener('visibilitychange', update);
+  const gesture = () => {
+    if (!should()) return;
+    if (ctx && stuck(1000)) { const old = ctx; open(); old.close().catch(() => {}); update(); }
+    else if (ctx && back) kick();
+    else if (ctx?.state !== 'running') update();
+    back = false;
+  };
+  for (const k of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(k, gesture, { passive: true, capture: true });
+  const returned = () => { update(); if (ctx && should()) { back = true; movedAt = performance.now(); kick(); } };
+  document.addEventListener('visibilitychange', returned);
+  addEventListener('pageshow', (e) => { if (e.persisted) returned(); });
   return {
     get state() { return { playing: should() && ctx?.state === 'running', heat, volume }; },
     play(on) { if (wanted !== on) { wanted = on; update(); } },
