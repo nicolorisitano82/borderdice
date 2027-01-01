@@ -10,9 +10,13 @@ export function drawMini(canvas, m) {
   g.strokeStyle = 'rgba(244,234,208,.75)'; g.lineWidth = Math.max(0.7, 1 / k); g.setLineDash([1.6, 1.6]);
   for (const r of m.routes) { g.beginPath(); g.moveTo(r.ax, r.ay); g.lineTo(r.bx, r.by); g.stroke(); }
   g.setLineDash([]); g.strokeStyle = '#12303a'; g.lineWidth = Math.max(0.5, 0.9 / k);
-  for (const t of m.territories) {
+  for (const t of m.territories) { // (the path holds holes and islands alike)
     g.beginPath();
     for (const l of t.loops) { l.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); }
     g.fillStyle = t.blocked ? '#2b3b40' : CONTINENT_COLORS[t.continent % CONTINENT_COLORS.length]; g.fill('evenodd'); g.stroke();
   }
+  if (!m.fences) return;
+  g.strokeStyle = 'rgba(244,234,208,.9)'; g.lineWidth = Math.max(0.8, 1.6 / k); g.lineCap = 'round'; g.beginPath(); // borders between zones
+  for (const [a, b] of m.fences) { g.moveTo(...a); g.lineTo(...b); }
+  g.stroke();
 }

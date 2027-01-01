@@ -1,7 +1,7 @@
 // Borderdice: rules engine. Italian-style world conquest (see RULES in text.js) on any generated map.
 // The state is plain JSON; only the host (or the page, in a local game) owns it and rolls the dice.
 // Everybody else gets viewFor(state, seat): the same state without other players' cards and missions.
-import { generateMap, rngFrom, hashSeed, clampSize } from './map.js';
+import { generateMap, rngFrom, hashSeed, sizeFor } from './map.js';
 
 export const COLORS = ['red', 'blue', 'green', 'yellow', 'violet', 'white'];
 export const NEUTRAL = 'neutral';
@@ -133,7 +133,7 @@ export function missionProgress(s, seat, mission) { // { have, need }
 // players: [{ name, kind: 'human' | 'computer', level, style }]
 export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false }, rng = secureRandom) {
   if (!Array.isArray(players) || players.length < 2 || players.length > MAX_PLAYERS) throw new Error('2 to 6 players');
-  size = clampSize(size, players.length);
+  size = sizeFor(seed, size, players.length);
   const map = generateMap(seed, size, !!blocked), lands = map.territories.filter((t) => !t.blocked).map((t) => t.id);
   const mk = (p, i) => ({ name: p.name || '', kind: p.kind, level: p.level || 3, style: p.style || 'balanced', color: COLORS[i], alive: true, killedBy: null, cards: [], mission: null, left: 0, st: { won: 0, lost: 0, kills: 0, losses: 0, sets: 0 } });
   const list = players.map(mk);

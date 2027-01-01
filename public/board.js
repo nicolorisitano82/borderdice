@@ -110,7 +110,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   function setMap(m) {
     if (map === m) return;
     if (root) { scene.remove(root); root.traverse((o) => { if (o.isSprite) return; o.geometry?.dispose(); for (const mat of [o.material].flat()) { mat?.map?.dispose(); mat?.dispose(); } }); }
-    map = m; unit = WIDTH / m.W; root = new THREE.Group(); scene.add(root); land = []; tokens = []; marks = { id: '', list: [] }; last = null; held.clear(); anims.clear(); fx.clear();
+    map = m; unit = WIDTH / (m.real ? Math.max(m.W, m.H * 1.6) : m.W); root = new THREE.Group(); scene.add(root); land = []; tokens = []; marks = { id: '', list: [] }; last = null; held.clear(); anims.clear(); fx.clear();
     const size = [m.W * unit, m.H * unit];
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshStandardMaterial({ map: seaTexture(m), roughness: 0.85 }));
     sea.rotation.x = -Math.PI / 2; sea.receiveShadow = true; root.add(sea);
@@ -119,8 +119,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     const edge = new THREE.LineBasicMaterial({ color: '#0b1c22', transparent: true, opacity: 0.75 });
     const path = (l, P) => { const p = new P(); l.forEach(([x, y], i) => p[i ? 'lineTo' : 'moveTo'](px(x), -pz(y))); return p; };
     for (const t of m.territories) {
-      const shape = path(t.loops[0], THREE.Shape);
-      shape.holes = t.loops.slice(1).map((l) => path(l, THREE.Path));
+      const shape = (t.pieces || [t.loops]).map(([out, ...holes]) => { const s = path(out, THREE.Shape); s.holes = holes.map((l) => path(l, THREE.Path)); return s; });
       const geo = new THREE.ExtrudeGeometry(shape, { depth: UP, bevelEnabled: false });
       const top = new THREE.MeshStandardMaterial({ color: '#8fa', roughness: 0.75 });
       const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(CONTINENT_COLORS[t.continent % CONTINENT_COLORS.length]).multiplyScalar(0.75), roughness: 0.9 });
@@ -142,6 +141,16 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
       num.renderOrder = 5; num.scale.setScalar(r * 2.9); num.userData.size = r * 2.9;
       root.add(stack, num); tokens.push({ stack, num, x: px(t.x), z: pz(t.y) });
     }
+    if (m.fences) { // real maps: continents touch, so a light ribbon runs along the borders between them
+      const pos = [], h = UP + 0.02, r = 0.045;
+      for (const [[ax, ay], [bx, by]] of m.fences) {
+        const x1 = px(ax), z1 = pz(ay), x2 = px(bx), z2 = pz(by), d = Math.hypot(x2 - x1, z2 - z1) || 1, ux = ((x2 - x1) / d) * r, uz = ((z2 - z1) / d) * r, nx = -uz, nz = ux;
+        const a = [x1 - ux + nx, h, z1 - uz + nz], b = [x1 - ux - nx, h, z1 - uz - nz], c = [x2 + ux - nx, h, z2 + uz - nz], e = [x2 + ux + nx, h, z2 + uz + nz];
+        pos.push(...a, ...b, ...c, ...a, ...c, ...e);
+      }
+      const ribbon = new THREE.BufferGeometry(); ribbon.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      root.add(new THREE.Mesh(ribbon, new THREE.MeshBasicMaterial({ color: '#f4ead0', side: THREE.DoubleSide })));
+    }
     // sea routes: a row of buoys
     const pts = m.routes.flatMap((r) => { const n = Math.max(2, Math.round(r.d / 1.5)); return Array.from({ length: n + 1 }, (_, i) => [r.ax + ((r.bx - r.ax) * i) / n, r.ay + ((r.by - r.ay) * i) / n]); });
     const buoys = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 10), new THREE.MeshStandardMaterial({ color: '#f4ead0', emissive: '#6d6448' }), pts.length);
@@ -156,7 +165,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     const w = container.clientWidth || 1, h = container.clientHeight || 1;
     const fw = Math.max(0.3, 1 - (insets.left + insets.right) / w), fh = Math.max(0.3, 1 - (insets.top + insets.bottom) / h);
     const tan = Math.tan((camera.fov * Math.PI) / 360), H = map.H * unit;
-    const dist = Math.max((WIDTH * 0.5) / (tan * camera.aspect * fw), (H * 0.5) / (tan * fh)) * 1.01;
+    const dist = Math.max((map.W * unit * 0.5) / (tan * camera.aspect * fw), (H * 0.5) / (tan * fh)) * 1.01;
     const perPx = (2 * dist * tan) / h, dx = ((insets.right - insets.left) / 2) * perPx, dz = ((insets.bottom - insets.top) / 2) * perPx;
     controls.target.set(dx, 0, dz);
     controls.maxDistance = dist * 1.5;

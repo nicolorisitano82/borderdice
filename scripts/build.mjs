@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), docs = join(root, 'docs'), out = join(docs, 'play');
 const SITE = (process.argv.find((a) => a.startsWith('--site='))?.split('=')[1] || 'https://nicolorisitano82.github.io/borderdice').replace(/\/+$/, '');
 const NAME = 'Borderdice', TITLE = 'Play Borderdice online: world conquest with dice';
-const DESC = 'Conquer a world that is different every game: choose how large the map is, 2 to 6 players, online with friends or against the computer. Free, no account.';
+const DESC = 'Conquer a random world or a real continent, from Europe to Oceania: 2 to 6 players, online with friends or against the computer. Free, no account.';
 
 function must(s, a, b) { if (!s.includes(a)) throw new Error(`build: cannot find ${a}`); return s.split(a).join(b); }
 
@@ -37,7 +37,23 @@ for (const [k, v] of Object.entries({
   '{{JSONLD}}': json({ '@type': 'BreadcrumbList', itemListElement: [[NAME, '/'], ['Rules', '/rules/']].map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE + path })) }),
 })) rules = must(rules, k, v);
 rmSync(join(docs, 'rules.html')); mkdirSync(join(docs, 'rules')); writeFileSync(join(docs, 'rules/index.html'), rules);
-writeFileSync(join(docs, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['/', '/rules/', '/play/'].map((p) => `  <url><loc>${SITE}${p}</loc></url>`).join('\n')}\n</urlset>\n`);
+// one page for each real map
+const { WORLDS } = await import('../public/worlds.js'), { generateMap } = await import('../public/map.js'), { CONTINENT_COLORS } = await import('../public/mini.js');
+const template = readFileSync(join(docs, 'map.html'), 'utf8'), slugOf = (key) => WORLDS[key].en.toLowerCase().replace(/ /g, '-'), slugs = Object.keys(WORLDS).map(slugOf);
+for (const key of Object.keys(WORLDS)) {
+  const slug = slugOf(key), m = generateMap(`@${key}`), name = WORLDS[key].en, zones = m.continents.map((c) => c.name), list = `${zones.slice(0, -1).join(', ')} and ${zones.at(-1)}`;
+  let page = template;
+  for (const [k, v] of Object.entries({
+    '{{DESC}}': `Play a free strategy game on a real map of ${name}: ${m.size} territories in ${zones.length} zones, 2 to 6 players, online or against the computer. No account.`,
+    '{{LEAD}}': `A world conquest dice game on the real map: ${m.size} territories in ${zones.length} zones: ${list}. For 2 to 6 players, online with friends or against the computer, free and without an account.`,
+    '{{ZONES}}': m.continents.map((c, i) => `<section><h3><i style="background:${CONTINENT_COLORS[i]}"></i>${c.name} <small>+${c.bonus}</small></h3><p>${c.territories.map((t) => m.territories[t].name).join(', ')}</p></section>`).join(''),
+    '{{MORE}}': Object.keys(WORLDS).filter((k) => k !== key).map((k) => `<a href="../${slugOf(k)}/">${WORLDS[k].en}</a>`).join(''), '{{NAME}}': name, '{{COUNT}}': String(m.size), '{{SLUG}}': slug, '{{KEY}}': key, '{{SITE}}': SITE,
+    '{{JSONLD}}': json({ '@type': 'BreadcrumbList', itemListElement: [[NAME, '/'], [name, `/maps/${slug}/`]].map(([n, path], i) => ({ '@type': 'ListItem', position: i + 1, name: n, item: SITE + path })) }),
+  })) page = must(page, k, v);
+  mkdirSync(join(docs, 'maps', slug), { recursive: true }); writeFileSync(join(docs, 'maps', slug, 'index.html'), page);
+}
+rmSync(join(docs, 'map.html'));
+writeFileSync(join(docs, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['/', '/rules/', '/play/', ...slugs.map((s) => `/maps/${s}/`)].map((p) => `  <url><loc>${SITE}${p}</loc></url>`).join('\n')}\n</urlset>\n`);
 
 cpSync(join(root, 'LICENSE'), join(docs, 'LICENSE'));
 

@@ -12,6 +12,7 @@
 ## Features
 
 - **A map for every game**, generated in your browser: from 18 to 90 territories, in continents joined by borders and sea routes.
+- **Real maps**: Europe, Asia, Africa, North America, South America and Oceania, drawn from [Natural Earth](https://www.naturalearthdata.com/) (public domain) and simplified for play (`?seed=@europe`).
 - **Map seeds**: any text up to 12 characters, such as `20270101`. The same seed and the same size always give the same map. Share it as a link (`?seed=20270101&size=42`).
 - **Classic rules**: reinforcements, continent bonuses, up to three dice each, territory cards and sets, secret missions or total conquest. With two players a neutral army joins in. Nobody can be eliminated before the end of the fourth round.
 - **Timed games** (15 to 120 minutes): when time runs out, points decide. Either the round is completed, or the game goes on until a low roll of two dice closes it, as in tournaments.
@@ -37,6 +38,7 @@ npm run build  # static site in docs/, for GitHub Pages
 
 | Path | |
 |---|---|
+| `scripts/atlas.mjs`, `scripts/build-worlds.mjs` | the real maps: their territories, and the script that draws them into `public/worlds.js` |
 | `public/map.js` | map generator (same seed and size, same map on every device) |
 | `public/engine.js` | rules |
 | `public/ai.js` | computer player |

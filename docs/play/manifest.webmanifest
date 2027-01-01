@@ -4,7 +4,7 @@
   "id": "./",
   "start_url": "./",
   "scope": "./",
-  "description": "Conquer a world that is different every game: choose how large the map is, 2 to 6 players, online with friends or against the computer. Free, no account.",
+  "description": "Conquer a random world or a real continent, from Europe to Oceania: 2 to 6 players, online with friends or against the computer. Free, no account.",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0e2c35",

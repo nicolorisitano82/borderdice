@@ -7,6 +7,7 @@
 // are traced along the grid and smoothed as a shared net, so neighbours always fit together;
 // sea routes join the continents (a minimum spanning tree plus a few extra ones).
 import { cleanText } from './nick.js';
+import { WORLDS } from './worlds.js';
 
 export const SIZE_MIN = 18;
 export const SIZE_MAX = 90;
@@ -236,10 +237,12 @@ function splitContinents(rand, seed, { W, H, land, counts }) {
 
 // --- borders ----------------------------------------------------------------------------------
 // Each border point belongs to every territory that touches it, and is smoothed only once.
-function traceBorders(W, H, terr, size) {
+// `fences` are the land borders between two zones, which only the real maps have.
+function traceBorders(W, H, terr, size, contOf) {
   const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : terr[y * W + x]);
   const CW = W + 1;
-  const px = new Map(), links = new Map();
+  const px = new Map(), links = new Map(), fences = [];
+  const fence = (t, o, a, b) => { if (t >= 0 && o >= 0 && contOf[t] !== contOf[o]) fences.push([a, b]); };
   const link = (a, b) => { (links.get(a) || links.set(a, []).get(a)).push(b); (links.get(b) || links.set(b, []).get(b)).push(a); };
   const edges = Array.from({ length: size }, () => new Map()); // per territory: corner -> [[corner, direction]]
   const add = (t, a, b, dir) => { const m = edges[t]; if (m.has(a)) m.get(a).push([b, dir]); else m.set(a, [[b, dir]]); };
@@ -251,8 +254,8 @@ function traceBorders(W, H, terr, size) {
       if (below !== t) add(t, c + 1 + CW, c + CW, 2);
       if (at(x - 1, y) !== t) add(t, c + CW, c, 3);
     }
-    if (right !== t) link(c + 1, c + 1 + CW);
-    if (below !== t) link(c + CW, c + 1 + CW);
+    if (right !== t) { link(c + 1, c + 1 + CW); fence(t, right, c + 1, c + 1 + CW); }
+    if (below !== t) { link(c + CW, c + 1 + CW); fence(t, below, c + CW, c + 1 + CW); }
   }
   for (const c of links.keys()) px.set(c, [c % CW, Math.floor(c / CW)]);
   for (let it = 0; it < 7; it++) {
@@ -265,7 +268,8 @@ function traceBorders(W, H, terr, size) {
     }
     for (const [c, p] of next) px.set(c, p);
   }
-  return edges.map((m) => {
+  const signed = (l) => l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0);
+  const loops = edges.map((m) => {
     const loops = [];
     while (m.size) {
       const start = m.keys().next().value, loop = [];
@@ -282,9 +286,16 @@ function traceBorders(W, H, terr, size) {
       } while (at !== start);
       loops.push(loop);
     }
-    const areaOf = (l) => Math.abs(l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0));
-    return loops.sort((a, b) => areaOf(b) - areaOf(a)); // the outline first, then any holes
+    return loops.sort((a, b) => Math.abs(signed(b)) - Math.abs(signed(a))); // the outline first, then any holes and islands
   });
+  return { loops, signed, fences: fences.map(([a, b]) => [px.get(a), px.get(b)]) };
+}
+// A country may have islands: each piece of land with its own holes. Holes run the other way round.
+function piecesOf(loops, signed) {
+  const way = signed(loops[0]) > 0, inside = ([x, y], l) => { let c = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const [ax, ay] = l[i], [bx, by] = l[j]; if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) c = !c; } return c; };
+  const pieces = loops.filter((l) => signed(l) > 0 === way).map((l) => [l]);
+  for (const l of loops) if (signed(l) > 0 !== way) (pieces.find((p) => inside(l[0], p[0])) || pieces[0]).push(l);
+  return pieces;
 }
 
 // distance (in cells, chamfer) of every cell from the nearest one where `stop` is true
@@ -344,7 +355,12 @@ function attempt(seed, size) {
   const grown = growContinents(rand, seed, size);
   const terr = splitContinents(rand, seed, grown);
   if (!terr) return null;
-  const { W, H, counts } = grown, K = counts.length;
+  return finish(grown, terr, size, namer(rand));
+}
+
+// From a grid of cells, each with its territory, to the map. `given`: a real map, which brings its own sea routes.
+function finish({ W, H, counts }, terr, size, name, given = null) {
+  const K = counts.length;
   const contOf = counts.flatMap((n, c) => new Array(n).fill(c));
   // land borders: a few cells at least, so what touches on screen is what counts
   const shared = new Map();
@@ -355,28 +371,40 @@ function attempt(seed, size) {
   }
   const adj = Array.from({ length: size }, () => new Set());
   for (const [k, n] of shared) { if (n < 3) continue; const a = Math.floor(k / size), b = k % size; adj[a].add(b); adj[b].add(a); }
-  const routes = seaRoutes(W, terr, contOf, K);
+  const routes = given ? given.sea.map(([a, b, ax, ay, bx, by]) => ({ a, b, d: Math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)), ax: ax + 0.5, ay: ay + 0.5, bx: bx + 0.5, by: by + 0.5 })) : seaRoutes(W, terr, contOf, K);
   if (!routes) return null;
   for (const r of routes) { adj[r.a].add(r.b); adj[r.b].add(r.a); }
   const seen = new Set([0]), q = [0];
   for (let h = 0; h < q.length; h++) for (const n of adj[q[h]]) if (!seen.has(n)) { seen.add(n); q.push(n); }
   if (seen.size !== size) return null;
 
-  const loops = traceBorders(W, H, terr, size);
+  const { loops, signed, fences } = traceBorders(W, H, terr, size, contOf);
   // where the armies stand: the point farthest from the borders
   const inner = distanceField(W, H, (i) => { const x = i % W; return terr[i] < 0 || x === 0 || x === W - 1 || i < W || i >= W * (H - 1) || N4.some(([dx, dy]) => terr[i + dy * W + dx] !== terr[i]); });
   const spot = Array.from({ length: size }, () => [-1, 0]);
   for (let i = 0; i < terr.length; i++) if (terr[i] >= 0 && inner[i] > spot[terr[i]][0]) spot[terr[i]] = [inner[i], i];
-  const name = namer(rand);
+  if (given) { // real countries come in all shapes: move the armies apart where they would overlap
+    const R = 0.0142 * Math.max(W, 1.6 * H), cellsOf = contOf.map(() => []), far = (i, j) => { const dx = (i % W) - (j % W), dy = Math.floor(i / W) - Math.floor(j / W); return Math.sqrt(dx * dx + dy * dy); };
+    for (let i = 0; i < terr.length; i++) if (terr[i] >= 0) cellsOf[terr[i]].push(i);
+    for (let pass = 0; pass < 4; pass++) spot.forEach(([, at], t) => {
+      const others = spot.flatMap(([, o], k) => (k !== t && far(o, at) < 6 * R ? [o] : []));
+      const score = (i) => Math.min(inner[i], R) + 1.5 * Math.min(0, ...others.map((o) => far(i, o) - 2 * R));
+      let best = at, top = score(at);
+      for (const i of cellsOf[t]) { const s = score(i); if (s > top + 1e-9) { top = s; best = i; } }
+      spot[t] = [inner[best], best];
+    });
+  }
+  const pieces = given && loops.map((l) => piecesOf(l, signed));
   const continents = counts.map((n, c) => {
     const ids = contOf.flatMap((k, t) => (k === c ? [t] : []));
     const borders = ids.filter((t) => [...adj[t]].some((o) => contOf[o] !== c)).length;
-    return { id: c, name: name(LANDS), territories: ids, borders, bonus: Math.max(2, Math.round(n * 0.35 + borders * 0.6)) };
+    return { id: c, name: given ? '' : name(LANDS), territories: ids, borders, bonus: Math.max(2, Math.round(n * 0.35 + borders * 0.6)) };
   });
   const territories = contOf.map((c, t) => ({
-    id: t, name: name(TAILS[c % TAILS.length]), continent: c, adj: [...adj[t]].sort((a, b) => a - b),
-    x: (spot[t][1] % W) + 0.5, y: Math.floor(spot[t][1] / W) + 0.5, room: spot[t][0], loops: loops[t],
+    id: t, name: given ? '' : name(TAILS[c % TAILS.length]), continent: c, adj: [...adj[t]].sort((a, b) => a - b),
+    x: (spot[t][1] % W) + 0.5, y: Math.floor(spot[t][1] / W) + 0.5, room: spot[t][0], loops: loops[t], ...(given && { pieces: pieces[t] }),
   }));
+  if (given) { given.zones.forEach(([en, it], c) => Object.assign(continents[c], { name: en, it })); given.names.forEach(([en, it], t) => Object.assign(territories[t], { name: en, it })); }
   // which continent the water near a coast belongs to (-1 in the open sea)
   const shore = new Int8Array(W * H).fill(-1);
   let wave = [];
@@ -386,16 +414,31 @@ function attempt(seed, size) {
     for (const i of wave) for (const [dx, dy] of N4) { const j = i + dy * W + dx; if (j >= 0 && j < shore.length && shore[j] < 0) { shore[j] = shore[i]; next.push(j); } }
     wave = next;
   }
-  return { W, H, territories, continents, routes, sea: distanceField(W, H, (i) => terr[i] >= 0), shore };
+  return { W, H, territories, continents, routes, sea: distanceField(W, H, (i) => terr[i] >= 0), shore, ...(given && { fences }) };
 }
+
+// --- real maps ---------------------------------------------------------------------------------------
+// They go by a seed of their own, "@europe", so rooms, links and saved games need nothing new.
+// Cells are kept as pairs of characters: a territory (the first is the sea) and how many cells in a row.
+const CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
+export const RLE = {
+  pack(terr) { let s = ''; for (let i = 0; i < terr.length;) { let n = 1; while (n < 63 && terr[i + n] === terr[i]) n++; s += CHARS[terr[i] + 1] + CHARS[n]; i += n; } return s; },
+  unpack(s, size) { const terr = new Int16Array(size); for (let i = 0, k = 0; k < s.length; k += 2) { const v = CHARS.indexOf(s[k]) - 1, n = CHARS.indexOf(s[k + 1]); terr.fill(v, i, i + n); i += n; } return terr; },
+};
+export const WORLD_KEYS = Object.keys(WORLDS);
+export const worldOf = (seed) => (typeof seed === 'string' && seed[0] === '@' && Object.hasOwn(WORLDS, seed.slice(1)) ? WORLDS[seed.slice(1)] : null);
+// how many territories this seed really gives: a real map has its own number, whatever was asked for
+export const sizeFor = (seed, size, players = 2) => worldOf(seed)?.names.length ?? clampSize(size, players);
 
 const cache = new Map();
 const keep = (id, map) => { cache.set(id, map); if (cache.size > 40) cache.delete(cache.keys().next().value); return map; };
 // `blocked`: the same map with some impassable territories, also always the same for that seed
 export function generateMap(seed, size, blocked = false) {
-  const id = `${seed}/${size}`;
+  const id = `${seed}/${worldOf(seed)?.names.length ?? size}`;
   if (blocked) return cache.get(id + '/blocked') || keep(id + '/blocked', withBlocked(generateMap(seed, size), id));
   if (cache.has(id)) return cache.get(id);
+  const world = worldOf(seed);
+  if (world) return keep(id, { seed, size: world.names.length, playable: world.names.length, real: true, ...finish({ W: world.W, H: world.H, counts: world.zones.map((z) => z[2]) }, RLE.unpack(world.cells, world.W * world.H), world.names.length, null, world) });
   for (let n = 0; n < 60; n++) {
     const m = attempt(hashSeed(`${id}/${n}`), size);
     if (!m) continue;

@@ -50,10 +50,11 @@
         <div class="newgrid">
           <figure class="preview"><canvas id="preview"></canvas><button id="reroll" type="button" data-i18n="new.reroll"></button></figure>
           <div class="fields">
-            <div class="field"><label for="seed" data-i18n="new.seed"></label>
+            <div class="field"><label for="world" data-i18n="new.world"></label><select id="world"></select><p id="worldNote" class="note" data-i18n="new.worldNote"></p></div>
+            <div class="field random"><label for="seed" data-i18n="new.seed"></label>
               <div class="seedrow"><input id="seed" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="seedNote"><button id="seedCopy" type="button" data-i18n="wait.copy"></button></div>
               <p id="seedNote" class="note" data-i18n="new.seedNote"></p></div>
-            <div class="field"><label for="size"><span data-i18n="new.size"></span> <output id="sizeOut" for="size"></output></label>
+            <div class="field random"><label for="size"><span data-i18n="new.size"></span> <output id="sizeOut" for="size"></output></label>
               <input id="size" type="range" min="18" max="90" step="1" value="42" list="sizeTicks">
               <div class="ticks" id="presets"></div><p id="sizeNote" class="note"></p></div>
             <div class="field"><span class="label" id="plLabel" data-i18n="new.players"></span><div class="seg" id="players" role="group" aria-labelledby="plLabel"></div></div>

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { generateMap, clampSize, cleanSeed, validSeed, newSeed, SEED_MAX, SIZE_MAX } from '../public/map.js';
+import { generateMap, clampSize, cleanSeed, validSeed, newSeed, SEED_MAX, SIZE_MAX, WORLD_KEYS, sizeFor } from '../public/map.js';
 import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf, isSafe, pointsOf, eventsFor } from '../public/engine.js';
 import { chooseAction, autoAction } from '../public/ai.js';
 import { cleanNick, validNick, uniqueNick } from '../public/nick.js';
@@ -280,6 +280,32 @@ for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocke
   for (let k = 0; k < 50 && s.turn === me; k++) apply(s, me, autoAction(viewFor(s, me), me));
   assert.notEqual(s.turn, me);
 }
+
+// --- real maps ---
+assert.equal(WORLD_KEYS.length, 6);
+for (const key of WORLD_KEYS) {
+  const seed = `@${key}`, m = generateMap(seed, 42), n = sizeFor(seed);
+  assert.ok(validSeed(seed) && m.size === n && m.territories.length === n && n >= 30, 'room for six players');
+  assert.equal(generateMap(seed, 60), m, 'the size asked for does not matter');
+  assert.equal(new Set(m.territories.map((t) => t.name)).size, n);
+  assert.ok([...m.territories, ...m.continents].every((t) => t.name && t.it));
+  for (const t of m.territories) {
+    assert.ok(t.adj.length >= 1 && t.adj.every((o) => m.territories[o].adj.includes(t.id)), t.name);
+    assert.equal(t.pieces.flat().length, t.loops.length, 'every outline belongs to a piece of land');
+  }
+  const seen = new Set([0]);
+  for (const t of seen) for (const o of m.territories[t].adj) seen.add(o);
+  assert.equal(seen.size, n, 'every territory can be reached');
+  assert.ok(m.continents.every((c) => c.territories.length >= 3 && c.borders >= 1));
+  for (const blocked of [false, true]) { // a whole game between computers
+    const rng = seededRandom(key + blocked), s = newGame({ seed, size: 42, blocked, limit: 0, autoSetup: true, players: Array.from({ length: 4 }, () => ({ kind: 'computer', level: 3 })) }, rng);
+    assert.equal(s.owner.length, n);
+    for (let k = 0; k < 60000 && s.phase !== 'over'; k++) { const r = apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, rng), rng); assert.ok(!r?.error, r?.error); }
+    assert.equal(s.phase, 'over', `${key} ends`);
+  }
+}
+{ const m = generateMap('@europe', 0), id = (n) => m.territories.find((t) => t.name === n), near = (a, b) => id(a).adj.includes(id(b).id);
+  assert.ok(near('Portugal', 'Castile') && near('Northwest Italy', 'Switzerland') && near('Southern England', 'Brittany and Normandy') && !near('Portugal', 'Aquitaine')); }
 
 // --- nicknames ---
 assert.equal(cleanNick('  Ada\u202e \u200b  Byron\n'), 'Ada Byron');

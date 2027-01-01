@@ -21,7 +21,7 @@
 <meta name="theme-color" content="#16505e">
 <link rel="icon" type="image/svg+xml" href="play/icons/icon.svg">
 <link rel="apple-touch-icon" href="play/icons/icon-192.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":["VideoGame","WebApplication"],"name":"Borderdice","url":"https://nicolorisitano82.github.io/borderdice/","description":"Conquer a world that is different every game: choose how large the map is, 2 to 6 players, online with friends or against the computer. Free, no account.","image":"https://nicolorisitano82.github.io/borderdice/board.jpg","inLanguage":["en","it"],"genre":["Strategy","Board game"],"gamePlatform":"Web browser","operatingSystem":"Any","applicationCategory":"GameApplication","playMode":["SinglePlayer","MultiPlayer"],"numberOfPlayers":{"@type":"QuantitativeValue","minValue":2,"maxValue":6},"isAccessibleForFree":true,"offers":{"@type":"Offer","price":0,"priceCurrency":"EUR"},"license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"Nicolò Risitano"},"sameAs":"https://github.com/nicolorisitano82/borderdice"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":["VideoGame","WebApplication"],"name":"Borderdice","url":"https://nicolorisitano82.github.io/borderdice/","description":"Conquer a random world or a real continent, from Europe to Oceania: 2 to 6 players, online with friends or against the computer. Free, no account.","image":"https://nicolorisitano82.github.io/borderdice/board.jpg","inLanguage":["en","it"],"genre":["Strategy","Board game"],"gamePlatform":"Web browser","operatingSystem":"Any","applicationCategory":"GameApplication","playMode":["SinglePlayer","MultiPlayer"],"numberOfPlayers":{"@type":"QuantitativeValue","minValue":2,"maxValue":6},"isAccessibleForFree":true,"offers":{"@type":"Offer","price":0,"priceCurrency":"EUR"},"license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"Nicolò Risitano"},"sameAs":"https://github.com/nicolorisitano82/borderdice"}</script>
 <style>
 :root { color-scheme: dark; --sea: #16505e; --deep: #0e2c35; --ink: #eef5f2; --soft: #b9d0cf; --gold: #f0b944; --dark: #10252b; --head: "Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif; }
 * { box-sizing: border-box; min-width: 0; }
@@ -54,7 +54,7 @@ h1 small { display: block; font: 700 clamp(22px, 2.6vw, 30px)/1.2 var(--head); m
 </head>
 <body>
 <header class="band">
-  <nav><a href="rules/">Rules</a><a href="#online">Online</a><a href="https://github.com/nicolorisitano82/borderdice">Source code</a></nav>
+  <nav><a href="rules/">Rules</a><a href="#maps">Maps</a><a href="#online">Online</a><a href="https://github.com/nicolorisitano82/borderdice">Source code</a></nav>
   <div class="hero">
     <div>
       <h1>Borderdice <small>The free online world conquest game, on a new map every time</small></h1>
@@ -86,6 +86,17 @@ h1 small { display: block; font: 700 clamp(22px, 2.6vw, 30px)/1.2 var(--head); m
   <section class="band shot">
     <img src="board.jpg" width="1300" height="800" alt="A Borderdice game in progress: a 3D map of territories and continents with the armies of each player" loading="lazy">
     <div><h2>Win by secret mission, or take it all</h2><p>Each player gets a hidden goal: hold certain continents, conquer a number of territories, or destroy one army. Prefer it simple? Choose total conquest.</p><p>Maps go from 18 to 90 territories, so a game can be a quick skirmish or a long war. Short on time? Set a limit from 15 minutes to two hours: when it runs out, points decide.</p></div>
+  </section>
+  <section class="band facts" id="maps">
+    <h2>Or fight over the real world</h2>
+    <dl class="maps">
+      <div><dt><a href="maps/europe/">Europe</a></dt><dd>60 territories, from Iceland to the Urals.</dd></div>
+      <div><dt><a href="maps/asia/">Asia</a></dt><dd>60 territories, from Turkey to Kamchatka.</dd></div>
+      <div><dt><a href="maps/africa/">Africa</a></dt><dd>45 territories, from Morocco to the Cape.</dd></div>
+      <div><dt><a href="maps/north-america/">North America</a></dt><dd>49 territories, from Alaska to the Caribbean.</dd></div>
+      <div><dt><a href="maps/south-america/">South America</a></dt><dd>42 territories, from Colombia to Patagonia.</dd></div>
+      <div><dt><a href="maps/oceania/">Oceania</a></dt><dd>33 territories, from Perth to Samoa.</dd></div>
+    </dl>
   </section>
   <section class="band facts extra" id="variants">
     <h2>Change the rules, change the war</h2>

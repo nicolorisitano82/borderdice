@@ -3,7 +3,7 @@ import { t, getLang, setLang, applyStatic, onLangChange } from './i18n.js';
 import { createChat } from './chat.js';
 import { cleanNick, validNick, NICK_MAX } from './nick.js';
 import { GAME_NAME, RULES } from './text.js';
-import { generateMap, newSeed, cleanSeed, SEED_MAX, clampSize, minSize, PRESETS, SIZE_MAX, continentCount } from './map.js';
+import { generateMap, newSeed, cleanSeed, SEED_MAX, clampSize, worldOf, WORLD_KEYS, minSize, PRESETS, SIZE_MAX, continentCount } from './map.js';
 import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, holdsContinent, missionProgress, activeMission, COLORS, HAND_LIMIT, LIMITS, pointsIn, pointsOf, isSafe, closingTotal, mapOf, eventsFor, canBuild, roomFor, CENTRE_COST } from './engine.js';
 import { createBoard, PLAYER_COLORS, PLAYER_MARKS } from './board.js';
 import { drawMini, CONTINENT_COLORS } from './mini.js';
@@ -102,6 +102,12 @@ function layout() {
 }
 addEventListener('resize', layout);
 
+// --- maps: random ones have a seed, real ones a name ---
+const placeName = (o) => (getLang() === 'it' && o.it) || o.name || o.en;
+const worldName = (seed) => { const w = worldOf(seed); return w && placeName(w); };
+const mapText = (seed, size) => (worldOf(seed) ? t('seed.real', { n: worldName(seed), t: size }) : t('seed.is', { s: seed, t: size }));
+const sizeText = (seed, size) => (worldOf(seed) ? `${worldName(seed)}: ${t('new.zonesOf', { t: size, c: worldOf(seed).zones.length })}` : t('new.sizeOf', { t: size, c: continentCount(size) }));
+
 // --- new game form -----------------------------------------------------------------------------------
 // what a room or a game is played for, and with which optional rules
 const goalText = (c) => t(c.capitals ? 'new.capitals' : c.missions ? 'new.missions' : 'new.domination');
@@ -109,14 +115,18 @@ const extrasText = (c) => ['fog', 'blocked', 'centres'].filter((k) => c[k]).map(
 // "45 min" and how it ends, for a room with a time limit
 const lengthText = (c) => (c.limit ? [t('new.min', { n: c.limit }), t(c.ending === 'dice' ? 'new.endDice' : 'new.endRound')] : []);
 const FORM_KEY = 'borderdice.form';
-const form = { where: 'online', size: 42, seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
-form.seed = newSeed();
-function drawPreview() { if (screen === 'home' && $('preview').clientWidth) drawMini($('preview'), generateMap(form.seed, form.size, form.blocked)); }
+const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
+form.seed = newSeed(); if (!worldOf(form.world)) form.world = '';
+const formSeed = () => form.world || form.seed;
+function drawPreview() { if (screen === 'home' && $('preview').clientWidth) drawMini($('preview'), generateMap(formSeed(), form.size, form.blocked)); }
 let previewTimer, behindTimer;
-function mapBehind() { if (screen === 'home') { board.setMap(generateMap(form.seed, form.size, form.blocked)); board.update(null); } } // the chosen map is also the background
+function mapBehind() { if (screen === 'home') { board.setMap(generateMap(formSeed(), form.size, form.blocked)); board.update(null); } } // the chosen map is also the background
 function renderForm() {
   document.body.dataset.where = form.where;
   form.size = clampSize(form.size, form.players);
+  document.body.dataset.map = form.world ? 'real' : 'random';
+  $('world').replaceChildren(el('option', { value: '' }, t('new.random')), el('optgroup', { label: t('new.real') }, WORLD_KEYS.map((k) => el('option', { value: '@' + k }, sizeText('@' + k, worldOf('@' + k).names.length)))));
+  $('world').value = form.world;
   if (document.activeElement !== $('seed')) $('seed').value = form.seed; // not under the fingers of who is typing
   $('size').min = minSize(form.players); $('size').max = SIZE_MAX; $('size').value = form.size;
   $('sizeOut').textContent = t('new.sizeOf', { t: form.size, c: continentCount(form.size) });
@@ -147,8 +157,9 @@ function setForm(p) { Object.assign(form, p); const { seed, ...keep } = form; st
 $('size').oninput = (e) => setForm({ size: +e.target.value });
 $('reroll').onclick = () => setForm({ seed: newSeed() });
 $('seed').maxLength = SEED_MAX;
-$('seed').oninput = (e) => { const seed = cleanSeed(e.target.value); if (seed && !e.isComposing) setForm({ seed }); };
-$('seed').onchange = (e) => { const seed = cleanSeed(e.target.value) || newSeed(); setForm({ seed }); e.target.value = seed; }; // left empty: a random one
+$('seed').oninput = (e) => { const seed = cleanSeed(e.target.value); if (seed && !e.isComposing) setForm(worldOf(seed) ? { world: seed } : { seed }); };
+$('world').onchange = (e) => setForm({ world: e.target.value });
+$('seed').onchange = (e) => { if (form.world) return; const seed = cleanSeed(e.target.value) || newSeed(); setForm({ seed }); e.target.value = seed; }; // left empty: a random one
 $('seed').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 $('seedCopy').onclick = () => copyMap(form.seed, form.size);
 $('title').oninput = (e) => { if (!e.isComposing) setForm({ title: cleanNick(e.target.value) }); };
@@ -156,7 +167,7 @@ $('where').onclick = (e) => { const b = e.target.closest('button'); if (b) setFo
 for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).onchange = (e) => setForm({ [k]: e.target.value });
 for (const k of ['fill', 'public', 'fog', 'blocked', 'centres']) $(k).onchange = (e) => setForm({ [k]: e.target.checked });
 $('go').onclick = () => {
-  const cfg = { seed: form.seed, size: form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, autoSetup: form.setup === '1', limit: +form.limit, ending: form.ending };
+  const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, autoSetup: form.setup === '1', limit: +form.limit, ending: form.ending };
   if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, title: form.title, max: form.players, clock: +form.clock, fill: form.fill, public: form.public }); }); return; }
   let n = 0;
   startLocal(cfg, form.seats.slice(0, form.players).map((s, i) => ({ ...s, name: s.kind === 'human' ? (i === 0 && nick ? nick : t('new.seat', { n: i + 1 })) : `Computer ${++n}` })));
@@ -195,7 +206,7 @@ function roomCard(code) {
     by.textContent = r.title ? [r.name, code].filter(Boolean).join(' · ') : ''; by.hidden = !r.title;
     pips.replaceChildren(...Array.from({ length: r.max }, (_, i) => el(`i${i < r.n ? '.on' : ''}`)), el('span', {}, r.live ? t('rooms.live') : r.n < r.max ? t('rooms.seats', { n: r.n, m: r.max }) : t('rooms.full')));
     const min = Math.floor((Date.now() / 1000 - r.since) / 60);
-    meta.textContent = [t('rooms.terr', { n: r.size }), goalText(r), ...extrasText(r), ...lengthText(r), r.clock ? t('rooms.secs', { n: r.clock }) : t('rooms.noClock'), r.lang.toUpperCase(), min < 1 ? t('rooms.now') : t('rooms.min', { n: min })].join(' · ');
+    meta.textContent = [worldName(r.seed), t('rooms.terr', { n: r.size }), goalText(r), ...extrasText(r), ...lengthText(r), r.clock ? t('rooms.secs', { n: r.clock }) : t('rooms.noClock'), r.lang.toUpperCase(), min < 1 ? t('rooms.now') : t('rooms.min', { n: min })].filter(Boolean).join(' · ');
     btn.textContent = t(open ? 'rooms.join' : 'rooms.watch'); btn.className = open ? 'primary' : '';
     btn.setAttribute('aria-label', `${btn.textContent}: ${who.textContent}`);
     btn.onclick = () => enter(code, !open);
@@ -205,7 +216,7 @@ const isOpen = (r) => !r.live && r.n < r.max;
 function renderRooms() {
   if (screen !== 'home') return;
   const q = fold($('roomSearch').value.trim()), size = $('roomSize').value;
-  const hit = rooms.filter((r) => (!size || sizeClass(r.size) === size) && (!q || fold(`${r.title} ${r.name} ${r.code}`).includes(q)));
+  const hit = rooms.filter((r) => (!size || sizeClass(r.size) === size) && (!q || fold(`${r.title} ${r.name} ${r.code} ${worldName(r.seed) || ''}`).includes(q)));
   const counts = { '': hit.length, open: hit.filter(isOpen).length }; counts.live = hit.length - counts.open;
   for (const b of $('roomState').children) { b.setAttribute('aria-pressed', String(b.dataset.v === roomState)); b.querySelector('b').textContent = counts[b.dataset.v] || ''; }
   // rooms you can join first, the ones about to start on top; then games to watch
@@ -252,7 +263,7 @@ const pageUrl = () => (/^(localhost|127\.|\[::1\])/.test(location.host) ? PUBLIC
 const inviteUrl = () => `${pageUrl()}?room=${net.code}`;
 // a link that opens the new game form on this very map
 const copyMap = (seed, size) => navigator.clipboard?.writeText(`${pageUrl()}?${new URLSearchParams({ seed, size })}`).then(() => toast(t('seed.copied')), () => {});
-const seedLine = (v) => el('p.seedline', {}, el('span', {}, t('seed.is', { s: v.seed, t: v.size })), el('button', { type: 'button', onclick: () => copyMap(v.seed, v.size) }, t('wait.copy')));
+const seedLine = (v) => el('p.seedline', {}, el('span', {}, mapText(v.seed, v.size)), el('button', { type: 'button', onclick: () => copyMap(v.seed, v.size) }, t('wait.copy')));
 function renderWait() {
   const host = net.role === 'host';
   for (const id of ['waitBody', 'invite']) $(id).hidden = !room;
@@ -262,9 +273,9 @@ function renderWait() {
   $('waitTitle').textContent = c.title || t('wait.title', { c: net.code });
   $('waitNameField').hidden = !host; if (document.activeElement !== $('waitName')) $('waitName').value = c.title;
   $('waitNote').textContent = (c.title ? t('wait.title', { c: net.code }) + '. ' : '') + t(c.public ? 'wait.public' : 'wait.private');
-  $('waitInfo').textContent = [t('new.sizeOf', { t: c.size, c: continentCount(c.size) }), goalText(c), ...extrasText(c), ...lengthText(c), c.clock ? t('rooms.secs', { n: c.clock }) : t('rooms.noClock')].join(' · ');
-  $('waitSeed').textContent = t('seed.is', { s: c.seed, t: c.size });
-  $('waitReroll').hidden = !host;
+  $('waitInfo').textContent = [sizeText(c.seed, c.size), goalText(c), ...extrasText(c), ...lengthText(c), c.clock ? t('rooms.secs', { n: c.clock }) : t('rooms.noClock')].join(' · ');
+  $('waitSeed').textContent = worldOf(c.seed) ? '' : mapText(c.seed, c.size);
+  $('waitReroll').hidden = !host || !!worldOf(c.seed);
   drawMini($('waitMap'), generateMap(c.seed, c.size, c.blocked));
   $('waitSeats').replaceChildren(...Array.from({ length: c.max }, (_, i) => {
     const s = room.seats[i];
@@ -294,7 +305,7 @@ let G = null; // { mode: 'local' | 'net', view, map, deadline, log, act }
 let sel = {}, amount = 1, qty = 1, sent = false, sentTimer = null, showMission = true, picked = new Set(), contView = false;
 const myTurn = () => G && !G.replay && G.view.me === G.view.turn && G.view.phase !== 'over' && G.view.me != null;
 const nameOf = (i) => { const p = G.view.players[i]; return p.kind === 'neutral' ? t('p.neutral') : p.name; };
-const terr = (i) => G.map.territories[i]?.name || '';
+const terr = (i) => { const o = G.map.territories[i]; return o ? placeName(o) : ''; };
 const foesOf = (i, v = G.view) => G.map.territories[i].adj.filter((o) => v.owner[o] !== v.turn);
 const friendsOf = (i, v = G.view) => G.map.territories[i].adj.filter((o) => v.owner[o] === v.turn);
 
@@ -397,7 +408,7 @@ function tip(i, e) {
   const box = $('tip');
   if (i < 0 || screen !== 'game' || !e) { box.hidden = true; return; }
   const v = G.replay ? G.replay.view : G.view, T = G.map.territories[i], c = G.map.continents[T.continent];
-  box.replaceChildren(el('b', {}, T.name), T.blocked ? t('tip.blocked') : `${nameOf(v.owner[i])} · ${armiesAt(v, i)}`, el('br'), `${c.name} (+${c.bonus})`, ...signsOf(v, i).flatMap((x) => [el('br'), x]), ...(v.limit ? [el('br'), t('pt.worth', { n: pointsIn(v, i) })] : []));
+  box.replaceChildren(el('b', {}, placeName(T)), T.blocked ? t('tip.blocked') : `${nameOf(v.owner[i])} · ${armiesAt(v, i)}`, el('br'), `${placeName(c)} (+${c.bonus})`, ...signsOf(v, i).flatMap((x) => [el('br'), x]), ...(v.limit ? [el('br'), t('pt.worth', { n: pointsIn(v, i) })] : []));
   box.hidden = false;
   box.style.left = Math.min(innerWidth - 250, e.clientX + 16) + 'px'; box.style.top = Math.min(innerHeight - 80, e.clientY + 16) + 'px';
 }
@@ -453,7 +464,7 @@ setInterval(tickClock, 500);
 function contRows(v) {
   return G.map.continents.map((c, i) => {
     const who = v.players.findIndex((_, s) => holdsContinent(v, s, c)), n = v.me == null ? null : c.territories.filter((x) => v.owner[x] === v.me).length;
-    return el(`div.cont${who >= 0 ? '.held' : ''}`, { title: who >= 0 ? nameOf(who) : '', 'data-c': i }, el('i', { style: `background:${CONTINENT_COLORS[i % CONTINENT_COLORS.length]}` }), el('span', {}, c.name, who >= 0 && ` ${PLAYER_MARKS[v.players[who].color]}`), el('span', {}, n == null ? String(c.territories.length) : `${n}/${c.territories.length}`), el('b', {}, `+${c.bonus}`));
+    return el(`div.cont${who >= 0 ? '.held' : ''}`, { title: who >= 0 ? nameOf(who) : '', 'data-c': i }, el('i', { style: `background:${CONTINENT_COLORS[i % CONTINENT_COLORS.length]}` }), el('span', {}, placeName(c), who >= 0 && ` ${PLAYER_MARKS[v.players[who].color]}`), el('span', {}, n == null ? String(c.territories.length) : `${n}/${c.territories.length}`), el('b', {}, `+${c.bonus}`));
   });
 }
 const renderLegend = (v) => $('legend').replaceChildren(...contRows(v));
@@ -471,7 +482,7 @@ function cardFace(c, v, clickable) {
   return el(`button.tc${own ? '.own' : ''}${picked.has(c) ? '.on' : ''}`, { type: 'button', disabled: !clickable, 'aria-pressed': String(picked.has(c)), onclick: () => { if (picked.has(c)) picked.delete(c); else if (picked.size < 3) picked.add(c); render(); } }, svg, el('b', {}, t('card.' + sy)), c < v.size ? terr(c) : '');
 }
 function missionText(m, v) {
-  const conts = (ids) => ids.map((c) => G.map.continents[c]?.name).join(t('m.and'));
+  const conts = (ids) => ids.map((c) => G.map.continents[c] && placeName(G.map.continents[c])).join(t('m.and'));
   const plain = (x) => (x.k === 'land' || x.k === 'land2' ? t('m.' + x.k, { n: x.n }) : x.k === 'cont' ? t('m.cont', { c: conts(x.c) }) + (x.any ? t('m.any') : '') : x.k === 'capitals' ? t('m.capitals') : x.k === 'kill' ? t('m.kill', { n: nameOf(x.p) }) : t('m.all'));
   return { now: (seat) => { const a = activeMission(v, seat, m); return a === m || a.k === m.k ? plain(m) : t('m.killNow', { t: plain(a), n: nameOf(m.p) }); }, plain: plain(m) };
 }
@@ -560,7 +571,7 @@ function openPanel(kind) {
   if (kind === 'stats') openDialog('stats', [head(t('pan.stats')), statsTable(v)], { wide: true });
   if (kind === 'log') openDialog('log', [head(t('pan.log')), el('ul.loglist', {}, G.log.slice(-150).reverse().map((l) => el(`li${l.turn ? '.t' : ''}`, {}, l.text)))]);
   if (kind === 'cont') openDialog('cont', [head(t('pan.cont')), el('div', { style: 'display:grid;gap:6px' }, contRows(v))]);
-  if (kind === 'list') openDialog('list', [head(t('pan.list')), el('p.note', {}, t('a.listHelp')), ...G.map.continents.map((c) => el('div', {}, el('h3', {}, `${c.name} (+${c.bonus})`), el('div.terrs', {}, c.territories.map((i) => el('button', { type: 'button', 'aria-label': t('a.terr', { n: terr(i), c: c.name, p: nameOf(v.owner[i]), a: armiesAt(v, i) }) + signsOf(v, i).map((x) => ', ' + x).join(''), onclick: () => { closeDialog(); pick(i); $('bar').querySelector('button')?.focus(); } }, mark(v.players[v.owner[i]].color), terr(i), ...signsOf(v, i).map((x) => el('small', {}, x)), el('b', {}, armiesAt(v, i))))))) ], { wide: true });
+  if (kind === 'list') openDialog('list', [head(t('pan.list')), el('p.note', {}, t('a.listHelp')), ...G.map.continents.map((c) => el('div', {}, el('h3', {}, `${placeName(c)} (+${c.bonus})`), el('div.terrs', {}, c.territories.map((i) => el('button', { type: 'button', 'aria-label': t('a.terr', { n: terr(i), c: placeName(c), p: nameOf(v.owner[i]), a: armiesAt(v, i) }) + signsOf(v, i).map((x) => ', ' + x).join(''), onclick: () => { closeDialog(); pick(i); $('bar').querySelector('button')?.focus(); } }, mark(v.players[v.owner[i]].color), terr(i), ...signsOf(v, i).map((x) => el('small', {}, x)), el('b', {}, armiesAt(v, i))))))) ], { wide: true });
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) openPanel(b.dataset.open); });
 function setHc(on) { document.body.classList.toggle('hc', on); store.set('borderdice.hc', on); }
@@ -587,7 +598,7 @@ function showResult() {
   const again = (fresh) => { closeDialog(); const next = fresh ? { seed: newSeed() } : {}; if (G.mode === 'net') net.start(next); else startLocal({ ...G.cfg, ...next }, G.cfg.players); };
   openDialog('over', [head(overTitle(v)),
     el('p', {}, mark(w.color), ' ', v.why === 'points' ? t('over.points', { n: pointsOf(v, v.winner) }) : v.why === 'last' ? t('over.last') : t('over.mission', { m: m(v.winner).now(v.winner) })),
-    el('div.row', {}, host && el('button.primary', { type: 'button', onclick: () => again(true) }, t('over.newMap')), host && el('button', { type: 'button', onclick: () => again(false) }, t('over.again')),
+    el('div.row', {}, host && !worldOf(v.seed) && el('button.primary', { type: 'button', onclick: () => again(true) }, t('over.newMap')), host && el(worldOf(v.seed) ? 'button.primary' : 'button', { type: 'button', onclick: () => again(false) }, t('over.again')),
       !host && net.role === 'guest' && el('button.primary', { type: 'button', onclick: (e) => { net.again(); e.target.disabled = true; e.target.textContent = t('over.asked'); } }, t('over.ask')),
       v.frames?.length > 1 && el('button', { type: 'button', onclick: startReplay }, t('over.replay')), el('button', { type: 'button', onclick: closeDialog }, t('over.map')), el('button', { type: 'button', onclick: leaveGame }, t('over.home'))),
     seedLine(v), statsTable(v), v.missions && el('div', {}, el('h3', {}, t('over.missions')), el('ul', {}, v.players.flatMap((p, i) => (p.mission ? [el('li', { style: 'margin-top:5px' }, mark(p.color), ` ${nameOf(i)}: ${m(i).plain}`)] : []))))], { wide: true });
@@ -688,7 +699,8 @@ tab('rooms');
 translate(); show('home');
 { // ?seed=…&size=…: the form on that map, with as many players as it can hold
   const q = new URLSearchParams(location.search), seed = cleanSeed(q.get('seed')), size = Math.round(+q.get('size')) || form.size;
-  if (seed) { let players = form.players; while (players > 2 && minSize(players) > size) players--; tab('new'); setForm({ seed, size, players }); }
+  if (worldOf(seed)) { tab('new'); setForm({ world: seed }); }
+  else if (seed) { let players = form.players; while (players > 2 && minSize(players) > size) players--; tab('new'); setForm({ world: '', seed, size, players }); }
 }
 addEventListener('beforeunload', () => net?.unload());
 try {
