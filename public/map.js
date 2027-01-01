@@ -390,18 +390,46 @@ function attempt(seed, size) {
 }
 
 const cache = new Map();
-export function generateMap(seed, size) {
+const keep = (id, map) => { cache.set(id, map); if (cache.size > 40) cache.delete(cache.keys().next().value); return map; };
+// `blocked`: the same map with some impassable territories, also always the same for that seed
+export function generateMap(seed, size, blocked = false) {
   const id = `${seed}/${size}`;
+  if (blocked) return cache.get(id + '/blocked') || keep(id + '/blocked', withBlocked(generateMap(seed, size), id));
   if (cache.has(id)) return cache.get(id);
   for (let n = 0; n < 60; n++) {
     const m = attempt(hashSeed(`${id}/${n}`), size);
     if (!m) continue;
-    const map = { seed: String(seed), size, ...m };
-    cache.set(id, map);
-    if (cache.size > 40) cache.delete(cache.keys().next().value);
-    return map;
+    return keep(id, { seed: String(seed), size, playable: size, ...m });
   }
   throw new Error(`no map for seed ${seed}, size ${size}`);
+}
+
+// About one territory in ten becomes impassable. The others stay connected, and every continent keeps
+// at least three territories. Blocked ones keep their place in the list, but nothing borders them.
+function withBlocked(m, id) {
+  const rand = rngFrom(hashSeed(`${id}/blocked`)), want = Math.max(1, Math.round(m.size / 10)), out = new Set();
+  const order = m.territories.map((t) => t.id);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const left = m.continents.map((c) => c.territories.length);
+  const joined = () => {
+    const seen = new Set([order.find((t) => !out.has(t))]);
+    for (const t of seen) for (const o of m.territories[t].adj) if (!out.has(o)) seen.add(o);
+    return seen.size === m.size - out.size;
+  };
+  for (const t of order) {
+    if (out.size >= want) break;
+    const c = m.territories[t].continent;
+    if (left[c] <= 3 || m.territories[t].adj.some((o) => out.has(o))) continue;
+    out.add(t);
+    if (joined()) left[c]--; else out.delete(t);
+  }
+  const territories = m.territories.map((t) => ({ ...t, blocked: out.has(t.id), adj: out.has(t.id) ? [] : t.adj.filter((o) => !out.has(o)) }));
+  const continents = m.continents.map((c) => {
+    const ids = c.territories.filter((t) => !out.has(t)), borders = ids.filter((t) => territories[t].adj.some((o) => territories[o].continent !== c.id)).length;
+    return { ...c, territories: ids, borders, bonus: Math.max(2, Math.round(ids.length * 0.35 + borders * 0.6)) };
+  });
+  const routes = m.routes.filter((r) => !out.has(r.a) && !out.has(r.b));
+  return { ...m, playable: m.size - out.size, territories, continents, routes };
 }
 
 // A seed is any short text ("20270101", "casa di Ada"); capitals count. The same seed with another

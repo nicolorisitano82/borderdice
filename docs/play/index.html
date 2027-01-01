@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Borderdice: world conquest on a new map every game</title>
+  <title>Play Borderdice online: world conquest with dice</title>
   <link rel="canonical" href="https://nicolorisitano82.github.io/borderdice/play/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Borderdice">
   <meta property="og:url" content="https://nicolorisitano82.github.io/borderdice/play/">
-  <meta property="og:title" content="Borderdice: world conquest on a new map every game">
+  <meta property="og:title" content="Play Borderdice online: world conquest with dice">
   <meta property="og:description" content="Conquer a world that is different every game: choose how large the map is, 2 to 6 players, online with friends or against the computer. Free, no account.">
   <meta property="og:image" content="https://nicolorisitano82.github.io/borderdice/board.jpg">
   <meta name="twitter:card" content="summary_large_image">
@@ -24,7 +24,7 @@
 
   <main id="home">
     <header class="top">
-      <div class="brand"><h1 id="gameName"></h1><p data-i18n="c.tagline"></p></div>
+      <div class="brand"><h1 id="gameName">Borderdice</h1><p data-i18n="c.tagline"></p></div>
       <nav>
         <button id="nickChip" class="chip" type="button"></button>
         <button class="quiet" type="button" data-open="rules" data-i18n="ui.rules"></button>
@@ -73,13 +73,18 @@
         <div id="seats" class="seats"></div>
         <p id="neutralNote" class="note" data-i18n="new.neutral"></p>
         <div class="fields two">
-          <div class="field"><label for="goal" data-i18n="new.goal"></label><select id="goal"><option value="1" data-i18n="new.missions"></option><option value="0" data-i18n="new.domination"></option></select></div>
+          <div class="field"><label for="goal" data-i18n="new.goal"></label><select id="goal"><option value="1" data-i18n="new.missions"></option><option value="2" data-i18n="new.capitals"></option><option value="0" data-i18n="new.domination"></option></select></div>
           <div class="field"><label for="setup" data-i18n="new.setup"></label><select id="setup"><option value="0" data-i18n="new.byTurn"></option><option value="1" data-i18n="new.auto"></option></select></div>
           <div class="field"><label for="limit" data-i18n="new.limit"></label><select id="limit"></select></div>
           <div class="field" id="endingField"><label for="ending" data-i18n="new.ending"></label><select id="ending"><option value="round" data-i18n="new.endRound"></option><option value="dice" data-i18n="new.endDice"></option></select></div>
           <div class="field online"><label for="clock" data-i18n="new.clock"></label><select id="clock"></select></div>
         </div>
         <p id="limitNote" class="note"></p>
+        <fieldset class="extras"><legend data-i18n="new.extras"></legend>
+          <label class="check"><input type="checkbox" id="fog"> <span><b data-i18n="new.fog"></b> <span data-i18n="new.fogNote"></span></span></label>
+          <label class="check"><input type="checkbox" id="blocked"> <span><b data-i18n="new.blocked"></b> <span data-i18n="new.blockedNote"></span></span></label>
+          <label class="check"><input type="checkbox" id="centres"> <span><b data-i18n="new.centres"></b> <span data-i18n="new.centresNote"></span></span></label>
+        </fieldset>
         <label class="check online"><input type="checkbox" id="fill" checked> <span data-i18n="new.fill"></span></label>
         <label class="check online"><input type="checkbox" id="public" checked> <span data-i18n="new.public"></span></label>
         <button id="go" class="primary big" type="button"></button>

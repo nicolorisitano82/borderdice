@@ -1,6 +1,6 @@
 // Computer player. chooseAction(view, seat) returns one action at a time from what that seat may
 // know (viewFor), so it never looks at other players' cards or missions.
-import { mapOf, setsIn, winChance, countOf, holdsContinent, activeMission, isSafe, pointsIn, pointsOf, closingTotal, HAND_LIMIT } from './engine.js';
+import { mapOf, setsIn, winChance, countOf, holdsContinent, activeMission, isSafe, pointsIn, pointsOf, closingTotal, roomFor, canBuild, HAND_LIMIT } from './engine.js';
 
 export const LEVELS = [1, 2, 3, 4, 5];
 export const STYLES = ['balanced', 'aggressive', 'cautious'];
@@ -26,6 +26,8 @@ function plan(v, seat) {
     const left = countOf(v, foe);
     if (level >= 4 && left <= 3 && v.players[foe].kind !== 'neutral') x += 2 + v.players[foe].hand * 1.2;
     if (m?.k === 'kill' && foe === m.p) x += 3.5;
+    if (v.capitals?.includes(t) && level >= 2) x += 6; // an enemy's capital, or your own to take back
+    if (v.centres?.includes(t)) x += 1.5;
     if (v.limit && level >= 2) x += pointsIn(v, t) * (v.endRound ? 1 : 0.15);
     // fewer borders to defend afterwards
     x += map.territories[t].adj.filter((o) => v.owner[o] === seat).length * 0.4;
@@ -47,7 +49,7 @@ export function chooseAction(v, seat, rng = Math.random) {
     const { from, to, min, max } = v.pending, back = foes(from), ahead = foes(to);
     if (!back.length) return { type: 'occupy', n: max };
     if (!ahead.length) return { type: 'occupy', n: min };
-    const keep = Math.min(max - min, KEEP[style] + (level >= 4 ? Math.floor(back.reduce((n, o) => Math.max(n, v.armies[o]), 0) / 3) : 0));
+    const keep = Math.min(max - min, KEEP[style] + (from === v.capitals?.[seat] ? 3 : 0) + (level >= 4 ? Math.floor(back.reduce((n, o) => Math.max(n, v.armies[o]), 0) / 3) : 0));
     return { type: 'occupy', n: chance(from, max).s > chance(to, max).s * 1.3 ? min : max - keep };
   }
 
@@ -57,13 +59,22 @@ export function chooseAction(v, seat, rng = Math.random) {
       // good players wait for a richer set while the hand is short
       if (sets.length && v.traded !== v.turns && (hand.length >= 5 || sets[0].value >= (level >= 4 ? 8 : 4)) || hand.length >= HAND_LIMIT) return { type: 'trade', cards: sets[0].cards };
     }
-    const border = mine.filter((t) => foes(t).length);
-    const [t] = top(border.length ? border : mine, (b) => {
+    const border = mine.filter((t) => foes(t).length), home = v.capitals?.[seat];
+    const score = (b) => {
       const c = map.continents[map.territories[b].continent];
       const attack = chance(b, v.armies[b] + v.pool).s;
       const defend = threat(b) * (holdsContinent(v, seat, c) ? 2.5 : 0.5) * (style === 'cautious' ? 1.5 : 1);
-      return attack * (style === 'aggressive' ? 1.3 : 1) + defend + (v.phase === 'setup' ? P.want[c.id] * 0.6 - v.armies[b] * 0.25 : 0) + noise();
-    });
+      return attack * (style === 'aggressive' ? 1.3 : 1) + defend + (b === home ? threat(b) * 2 : 0) + (v.phase === 'setup' ? P.want[c.id] * 0.6 - v.armies[b] * 0.25 : 0) + noise();
+    };
+    if (v.centres && v.phase === 'reinforce') { // build where the front is, then send everything there
+      const [site] = top(border.filter((b) => canBuild(v, seat, b)), score), near = border.filter((b) => v.centres.includes(b)).length;
+      if (site != null && near < 1 + Math.floor(mine.length / 7)) return { type: 'build', t: site };
+      const open = mine.filter((b) => roomFor(v, b) > 0), list = [open.filter((b) => v.centres.includes(b) && foes(b).length), open.filter((b) => foes(b).length), open].find((l) => l.length);
+      if (!list) return { type: 'build', t: mine.find((b) => canBuild(v, seat, b)) };
+      const [b] = top(list, score);
+      return { type: 'place', t: b, n: roomFor(v, b) };
+    }
+    const [t] = top(border.length ? border : mine, score);
     return { type: 'place', t, n: v.phase === 'setup' ? Math.min(v.pool, level >= 3 ? 3 : 1) : level >= 3 && v.pool > 8 ? Math.ceil(v.pool * 0.6) : level >= 2 ? v.pool : Math.min(v.pool, 2) };
   }
 

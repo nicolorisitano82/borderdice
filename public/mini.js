@@ -13,6 +13,6 @@ export function drawMini(canvas, m) {
   for (const t of m.territories) {
     g.beginPath();
     for (const l of t.loops) { l.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); }
-    g.fillStyle = CONTINENT_COLORS[t.continent % CONTINENT_COLORS.length]; g.fill('evenodd'); g.stroke();
+    g.fillStyle = t.blocked ? '#2b3b40' : CONTINENT_COLORS[t.continent % CONTINENT_COLORS.length]; g.fill('evenodd'); g.stroke();
   }
 }

@@ -3,19 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Borderdice: world conquest on a new map every game</title>
-<meta name="description" content="A free world conquest game with dice. Every game has its own map, grown from a seed you can share. 2 to 6 players, online with friends or against the computer. No account.">
+<title>Borderdice: free online world conquest board game</title>
+<meta name="description" content="Free world conquest strategy game in your browser: dice battles on a new map every game. 2 to 6 players, online with friends or against the computer. No account.">
 <link rel="canonical" href="https://nicolorisitano82.github.io/borderdice/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Borderdice">
 <meta property="og:url" content="https://nicolorisitano82.github.io/borderdice/">
-<meta property="og:title" content="Borderdice: world conquest on a new map every game">
+<meta property="og:title" content="Borderdice: free online world conquest board game">
 <meta property="og:description" content="Roll dice, hold continents, take the world. 2 to 6 players, in the browser, no account.">
 <meta property="og:image" content="https://nicolorisitano82.github.io/borderdice/board.jpg">
+<meta property="og:image:width" content="1300">
+<meta property="og:image:height" content="800">
+<meta property="og:image:alt" content="A Borderdice game: a 3D map with the armies of each player">
+<meta property="og:locale" content="en_US">
+<meta name="robots" content="max-image-preview:large">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#16505e">
 <link rel="icon" type="image/svg+xml" href="play/icons/icon.svg">
 <link rel="apple-touch-icon" href="play/icons/icon-192.png">
+<script type="application/ld+json">{{JSONLD}}</script>
 <style>
 :root { color-scheme: dark; --sea: #16505e; --deep: #0e2c35; --ink: #eef5f2; --soft: #b9d0cf; --gold: #f0b944; --dark: #10252b; --head: "Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif; }
 * { box-sizing: border-box; min-width: 0; }
@@ -38,18 +44,21 @@ label { display: grid; gap: 4px; font-size: 14px; color: var(--soft); flex: 1 1 
 .dice { display: flex; gap: 5px; margin: 14px 0 4px; align-items: center; font-size: 15px; font-weight: 600; } .dice b { width: 34px; height: 34px; border-radius: 7px; display: grid; place-items: center; color: #fff; background: #c23f30; font-size: 18px; } .dice b.d { background: #2f6fbd; } .dice span { width: 76px; }
 .shot { background: #0a2028; display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: clamp(24px, 4vw, 60px); align-items: center; } .shot img { width: 100%; height: auto; border-radius: 10px; display: block; } .shot p { margin-top: 14px; }
 .facts { background: var(--sea); } .facts dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px clamp(20px, 3vw, 44px); margin-top: 30px; } dt { font: 700 23px/1.2 var(--head); } dd { margin-top: 6px; color: #d6e6e3; }
+h1 small { display: block; font: 700 clamp(22px, 2.6vw, 30px)/1.2 var(--head); margin-top: 12px; }
+.extra { background: #e9e0c8; color: var(--dark); } .extra dd { color: inherit; } .extra p { margin-top: 24px; }
+.faq dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px clamp(20px, 4vw, 60px); margin-top: 30px; }
 .end { text-align: center; } .end .btn { margin-top: 24px; } footer { border-top: 1px solid #2a5663; padding-block: 24px !important; font-size: 15px; color: var(--soft); display: flex; flex-wrap: wrap; gap: 8px 24px; } footer span { flex: 1 1 320px; }
-@media (max-width: 820px) { .hero, .shot, .turn ol, .facts dl { grid-template-columns: minmax(0, 1fr); } .hero p { max-width: none; } nav { justify-content: flex-start; margin-bottom: 20px; } .shot img { order: 1; } }
+@media (max-width: 820px) { .hero, .shot, .turn ol, .facts dl, .faq dl { grid-template-columns: minmax(0, 1fr); } .hero p { max-width: none; } nav { justify-content: flex-start; margin-bottom: 20px; } .shot img { order: 1; } }
 @media (max-width: 1040px) and (min-width: 821px) { .facts dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>
 <header class="band">
-  <nav><a href="#turn">How to play</a><a href="#online">Online</a><a href="https://github.com/nicolorisitano82/borderdice">Source code</a></nav>
+  <nav><a href="rules/">Rules</a><a href="#online">Online</a><a href="https://github.com/nicolorisitano82/borderdice">Source code</a></nav>
   <div class="hero">
     <div>
-      <h1>Borderdice</h1>
-      <p>A world conquest game with dice, and a different world every time. Play friends online or the computer, free and without an account.</p>
+      <h1>Borderdice <small>The free online world conquest game, on a new map every time</small></h1>
+      <p>Roll dice, hold continents, take the world. Play friends online or the computer, in your browser and without an account.</p>
       <a class="btn gold" href="play/">Play now</a>
     </div>
     <div>
@@ -72,10 +81,22 @@ label { display: grid; gap: 4px; font-size: 14px; color: var(--soft); flex: 1 1 
         <div class="dice" aria-hidden="true"><span>Attacker</span><b>6</b><b>4</b><b>2</b></div><div class="dice" aria-hidden="true"><span>Defender</span><b class="d">5</b><b class="d">4</b><b class="d">1</b></div><p>Here the defender loses two armies, the attacker one.</p></li>
       <li><h3>Move</h3><p>Shift armies once between two bordering territories, then the turn passes. If you conquered something, you draw a card.</p></li>
     </ol>
+    <p style="margin-top:28px"><a href="rules/">Read the complete rules</a></p>
   </section>
   <section class="band shot">
-    <img src="board.jpg" width="1300" height="800" alt="A game in progress: a 3D map with the armies of each player" loading="lazy">
+    <img src="board.jpg" width="1300" height="800" alt="A Borderdice game in progress: a 3D map of territories and continents with the armies of each player" loading="lazy">
     <div><h2>Win by secret mission, or take it all</h2><p>Each player gets a hidden goal: hold certain continents, conquer a number of territories, or destroy one army. Prefer it simple? Choose total conquest.</p><p>Maps go from 18 to 90 territories, so a game can be a quick skirmish or a long war. Short on time? Set a limit from 15 minutes to two hours: when it runs out, points decide.</p></div>
+  </section>
+  <section class="band facts extra" id="variants">
+    <h2>Change the rules, change the war</h2>
+    <dl>
+      <div><dt>Capture the capitals</dt><dd>Every army has a capital. Hold them all, yours included, and the world is yours.</dd></div>
+      <div><dt>Fog of war</dt><dd>You only see the armies next to your borders. The computer plays by the same rule.</dd></div>
+      <div><dt>Impassable lands</dt><dd>Mountains close some territories, and the map gets new bottlenecks.</dd></div>
+      <div><dt>Production centres</dt><dd>Build them for three armies. Only there can you gather as many reinforcements as you like.</dd></div>
+      <div><dt>Timed games</dt><dd>From 15 minutes to two hours. When time runs out, points decide the winner.</dd></div>
+      <div><dt>Dice to close</dt><dd>The tournament ending: after the last round, a low roll of two dice ends the game.</dd></div>
+    </dl>
   </section>
   <section class="band facts" id="online">
     <h2>Made for playing together</h2>
@@ -88,9 +109,20 @@ label { display: grid; gap: 4px; font-size: 14px; color: var(--soft); flex: 1 1 
       <div><dt>Works offline</dt><dd>Install it on your phone or computer and play against the computer without a connection.</dd></div>
     </dl>
   </section>
+  <section class="band faq" id="questions">
+    <h2>Questions</h2>
+    <dl>
+      <div><dt>Is Borderdice free?</dt><dd>Yes. There is nothing to buy, no advertising and no account. The source code is open under the MIT license.</dd></div>
+      <div><dt>Do I need to download anything?</dt><dd>No. It runs in the browser on computers, tablets and phones. You can install it as an app if you want to play offline.</dd></div>
+      <div><dt>How do I play with friends online?</dt><dd>Create a room, then send the link or the eight-character code. Empty seats can be taken by the computer.</dd></div>
+      <div><dt>Can I play alone against the computer?</dt><dd>Yes, against one to five computer players, each with its own level and style.</dd></div>
+      <div><dt>What is a map seed?</dt><dd>A short text, up to 12 characters, from which the map is grown. The same seed and size give the same map, so you can replay it or challenge someone on it.</dd></div>
+      <div><dt>How long does a game take?</dt><dd>It depends on the size of the map and on the players. Set a time limit if you want to be sure when it ends.</dd></div>
+    </dl>
+  </section>
   <section class="band end"><h2>The next map is waiting</h2><a class="btn gold" href="play/">Play now</a></section>
 </main>
-<footer class="band"><span>Borderdice is an independent project, not affiliated with the publishers of any board game.</span><a href="https://github.com/nicolorisitano82/borderdice/blob/main/LICENSE">MIT License</a><a href="https://nicolorisitano82.github.io/tri-d-chess/">Also by the author: Tri-D Chess</a></footer>
+<footer class="band"><a href="rules/">Rules</a><span>Borderdice is an independent project, not affiliated with the publishers of any board game.</span><a href="https://github.com/nicolorisitano82/borderdice/blob/main/LICENSE">MIT License</a><a href="https://nicolorisitano82.github.io/tri-d-chess/">Also by the author: Tri-D Chess</a></footer>
 <script type="module">
 import { generateMap, cleanSeed } from './play/map.js';
 import { drawMini } from './play/mini.js';

@@ -36,7 +36,8 @@ export function setsIn(cards, size, owner, seat) {
   return out.sort((a, b) => b.value - a.value);
 }
 
-export const mapOf = (s) => generateMap(s.seed, s.size);
+export const mapOf = (s) => generateMap(s.seed, s.size, !!s.blocked);
+export const CENTRE_COST = 3;       // armies for a production centre
 export const countOf = (s, seat) => s.owner.reduce((n, o) => n + (o === seat), 0);
 export const armiesOf = (s, seat) => s.owner.reduce((n, o, t) => n + (o === seat ? s.armies[t] : 0), 0);
 export const holdsContinent = (s, seat, c) => c.territories.every((t) => s.owner[t] === seat);
@@ -48,8 +49,35 @@ export function incomeOf(s, seat) {
 // --- points: a territory is worth as many points as the territories it borders ---
 export const pointsIn = (s, t) => mapOf(s).territories[t].adj.length;
 export const pointsOf = (s, seat) => mapOf(s).territories.reduce((n, t) => n + (s.owner[t.id] === seat ? t.adj.length : 0), 0);
-// the last territory of a player cannot be attacked in the first rounds
-export const isSafe = (s, t) => s.round <= SAFE_ROUNDS && s.players[s.owner[t]].kind !== NEUTRAL && countOf(s, s.owner[t]) === 1;
+// in the first rounds nobody can attack the last territory of a player, nor a capital still in its owner's hands
+export const isSafe = (s, t) => s.round <= SAFE_ROUNDS && s.players[s.owner[t]].kind !== NEUTRAL && (countOf(s, s.owner[t]) === 1 || s.capitals?.[s.owner[t]] === t);
+// --- production centres (when s.centres is a list): elsewhere only one army for each territory and turn ---
+export const centreLimit = (s) => Math.round(mapOf(s).playable / 3);
+export const canBuild = (s, seat, t) => !!s.centres && s.phase === 'reinforce' && s.owner[t] === seat && s.pool >= CENTRE_COST && !s.centres.includes(t) && s.centres.length < centreLimit(s);
+// how many armies may go to one of your territories now
+export function roomFor(s, t) {
+  if (!s.centres || s.phase !== 'reinforce' || s.centres.includes(t)) return s.pool;
+  return s.placed.includes(t) ? 0 : Math.min(1, s.pool);
+}
+// --- fog of war: you see the armies on your territories and on those next to them ---
+const foggy = (s) => !!s.fog && s.phase !== 'over' && s.players.some((p) => p.kind === 'human');
+function sightOf(s, seat) {
+  const seen = new Set();
+  if (seat != null) for (const t of mapOf(s).territories) if (s.owner[t.id] === seat) { seen.add(t.id); for (const o of t.adj) seen.add(o); }
+  return seen;
+}
+// what a player hears of the events: nothing about armies they cannot see
+export function eventsFor(s, seat, ev) {
+  if (!foggy(s)) return ev;
+  const seen = sightOf(s, seat);
+  return ev.flatMap((e) => {
+    if (e.p === seat || e.q === seat) return [e];
+    if (e.k === 'place') return seen.has(e.t) ? [e] : [];
+    if (e.k === 'move' || e.k === 'occupy') return seen.has(e.from) || seen.has(e.to) ? [e] : [];
+    if (e.k === 'battle' && !seen.has(e.from) && !seen.has(e.to)) return e.taken ? [{ k: 'took', p: e.p, q: e.q, to: e.to }] : [];
+    return [e];
+  });
+}
 // two dice end the game with this total or less, or 0 if the player in turn does not roll yet.
 // The last player of the last round is the first to roll; the total grows by one each time round.
 export function closingTotal(s, seat = s.turn) {
@@ -66,7 +94,7 @@ const rollDice = (n, rng) => Array.from({ length: n }, () => 1 + Math.floor(rng(
 // --- missions ----------------------------------------------------------------------------------
 export const missionTarget = (size) => scale(24, size);
 function dealMissions(map, players, rng) {
-  const size = map.size, real = players.filter((p) => p.kind !== NEUTRAL);
+  const size = map.playable, real = players.filter((p) => p.kind !== NEUTRAL);
   const pool = [{ k: 'land', n: missionTarget(size) }, { k: 'land2', n: scale(18, size) }];
   // pairs of continents worth between a third and a half of the map; three small ones count as "a + b + any other"
   const pairs = [];
@@ -87,12 +115,13 @@ function dealMissions(map, players, rng) {
 }
 // "destroy X" turns into "conquer N territories" when somebody else destroyed X
 export function activeMission(s, seat, mission) {
-  if (mission?.k === 'kill' && !s.players[mission.p].alive && s.players[mission.p].killedBy !== seat) return { k: 'land', n: missionTarget(s.size) };
+  if (mission?.k === 'kill' && !s.players[mission.p].alive && s.players[mission.p].killedBy !== seat) return { k: 'land', n: missionTarget(mapOf(s).playable) };
   return mission;
 }
 export function missionProgress(s, seat, mission) { // { have, need }
   const m = activeMission(s, seat, mission), map = mapOf(s);
-  if (!m || m.k === 'all') return { have: countOf(s, seat), need: s.size };
+  if (!m || m.k === 'all') return { have: countOf(s, seat), need: map.playable };
+  if (m.k === 'capitals') { const all = s.capitals.filter((t) => t != null); return { have: all.filter((t) => s.owner[t] === seat).length, need: all.length }; }
   if (m.k === 'land') return { have: countOf(s, seat), need: m.n };
   if (m.k === 'land2') return { have: s.owner.filter((o, t) => o === seat && s.armies[t] >= 2).length, need: m.n };
   if (m.k === 'kill') return { have: s.players[m.p].alive ? 0 : 1, need: 1 };
@@ -102,22 +131,24 @@ export function missionProgress(s, seat, mission) { // { have, need }
 
 // --- a new game -----------------------------------------------------------------------------------
 // players: [{ name, kind: 'human' | 'computer', level, style }]
-export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round' }, rng = secureRandom) {
+export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false }, rng = secureRandom) {
   if (!Array.isArray(players) || players.length < 2 || players.length > MAX_PLAYERS) throw new Error('2 to 6 players');
   size = clampSize(size, players.length);
-  const map = generateMap(seed, size);
+  const map = generateMap(seed, size, !!blocked), lands = map.territories.filter((t) => !t.blocked).map((t) => t.id);
   const mk = (p, i) => ({ name: p.name || '', kind: p.kind, level: p.level || 3, style: p.style || 'balanced', color: COLORS[i], alive: true, killedBy: null, cards: [], mission: null, left: 0, st: { won: 0, lost: 0, kills: 0, losses: 0, sets: 0 } });
   const list = players.map(mk);
   if (players.length === 2) list.push({ ...mk({ kind: NEUTRAL }, 2), color: NEUTRAL }); // two players: a third army that only defends itself
   const s = {
-    v: 1, id: Math.floor(rng() * 1e9).toString(36), seed: map.seed, size, missions: !!missions, players: list, owner: new Array(size).fill(0), armies: new Array(size).fill(1),
+    v: 1, id: Math.floor(rng() * 1e9).toString(36), seed: map.seed, size, missions: !!missions && !capitals, players: list, owner: new Array(size).fill(-1), armies: map.territories.map((t) => (t.blocked ? 0 : 1)), // owner -1: impassable
+    blocked: !!blocked, fog: !!fog, centres: centres ? [] : null, placed: [], capitals: null,
     phase: 'setup', turn: 0, first: 0, round: 0, pool: 0, conquered: false, pending: null, deck: [], discard: [], winner: null, seq: 0, frames: [],
     limit: LIMITS.includes(limit) ? limit : 0, ending: ENDINGS.includes(ending) ? ending : 'round', played: 0, endRound: 0, taken: 0, // `played` (ms) is kept by the table
   };
-  shuffle(map.territories.map((t) => t.id), rng).forEach((t, i) => { s.owner[t] = i % list.length; });
-  list.forEach((p, i) => { p.left = Math.max(3, scale(START_ARMIES[players.length], size) - countOf(s, i)); });
-  s.deck = shuffle(Array.from({ length: size + 2 }, (_, i) => i), rng);
-  if (missions) dealMissions(map, list, rng).forEach((m, i) => { list[i].mission = m; });
+  shuffle(lands.slice(), rng).forEach((t, i) => { s.owner[t] = i % list.length; });
+  list.forEach((p, i) => { p.left = Math.max(3, scale(START_ARMIES[players.length], map.playable) - countOf(s, i)); });
+  s.deck = shuffle([...lands, size, size + 1], rng);
+  if (capitals) { s.capitals = pickCapitals(s, map, rng); list.forEach((p) => { if (p.kind !== NEUTRAL) p.mission = { k: 'capitals' }; }); }
+  else if (missions) dealMissions(map, list, rng).forEach((m, i) => { list[i].mission = m; });
   else list.forEach((p) => { if (p.kind !== NEUTRAL) p.mission = { k: 'all' }; });
   // the neutral army, and everybody's when asked, is spread at random, more along the borders
   list.forEach((p, i) => { if (autoSetup || p.kind === NEUTRAL) spread(s, map, i, rng); });
@@ -126,9 +157,22 @@ export function newGame({ seed, size, players, missions = true, autoSetup = fals
   else s.pool = Math.min(3, list[s.turn].left);
   return s;
 }
+// one capital each, as far from the others as the deal allows
+function pickCapitals(s, map, rng) {
+  const far = new Array(map.size).fill(99), caps = [];
+  s.players.forEach((p, i) => {
+    if (p.kind === NEUTRAL) return caps.push(null);
+    const mine = shuffle(map.territories.filter((t) => s.owner[t.id] === i).map((t) => t.id), rng);
+    const t = mine.reduce((a, b) => (far[b] > far[a] ? b : a));
+    caps.push(t);
+    const dist = new Map([[t, 0]]);
+    for (const [x, d] of dist) { far[x] = Math.min(far[x], d); for (const o of map.territories[x].adj) if (!dist.has(o)) dist.set(o, d + 1); }
+  });
+  return caps;
+}
 function spread(s, map, seat, rng) {
   const mine = map.territories.filter((t) => s.owner[t.id] === seat);
-  const bag = mine.flatMap((t) => new Array(1 + t.adj.filter((o) => s.owner[o] !== seat).length).fill(t.id));
+  const bag = mine.flatMap((t) => new Array(1 + t.adj.filter((o) => s.owner[o] !== seat).length + (s.capitals?.[seat] === t.id ? 6 : 0)).fill(t.id));
   for (const p = s.players[seat]; p.left > 0; p.left--) s.armies[bag[Math.floor(rng() * bag.length)]]++;
 }
 
@@ -140,7 +184,7 @@ function nextSeat(s, from) { for (let k = 1; k <= s.players.length; k++) { const
 const wraps = (s, from, to) => { const at = (i) => (i - s.first + s.players.length) % s.players.length; return at(to) <= at(from); };
 const frame = (s) => { s.frames.push({ r: s.round, p: s.turn, b: s.owner.map((o, t) => o * 1000 + Math.min(999, s.armies[t])) }); if (s.frames.length > 600) s.frames.splice(1, 1); };
 function startTurn(s, seat, ev) {
-  s.turn = seat; s.phase = 'reinforce'; s.conquered = false; s.taken = 0; s.pending = null;
+  s.turn = seat; s.phase = 'reinforce'; s.conquered = false; s.taken = 0; s.placed = []; s.pending = null;
   s.pool = incomeOf(s, seat);
   s.turns = (s.turns || 0) + 1;
   if (!s.round) s.round = 1;
@@ -215,6 +259,7 @@ export function apply(s, seat, a, rng = secureRandom) {
       const t = terr(a.t), n = a.n ?? 1;
       must(s.owner[t] === seat, 'err.notYours');
       must(int(n) && n >= 1 && n <= s.pool, 'err.pool');
+      must(n <= roomFor(s, t), 'err.centre');
       s.armies[t] += n; s.pool -= n;
       ev.push({ k: 'place', p: seat, t, n });
       if (s.phase === 'setup') {
@@ -225,9 +270,21 @@ export function apply(s, seat, a, rng = secureRandom) {
           if (s.players[next].left > 0) { s.turn = next; s.pool = Math.min(3, s.players[next].left); } else startTurn(s, s.first, ev);
         }
       } else {
-        if (s.pool === 0) s.phase = 'attack';
+        if (s.centres && !s.centres.includes(t)) s.placed.push(t);
+        placed(s, seat);
         checkWin(s, ev); // "with at least two armies each"
       }
+      break;
+    }
+    case 'build': {
+      must(s.phase === 'reinforce', 'err.phase');
+      must(me.cards.length < HAND_LIMIT, 'err.mustTrade');
+      const t = terr(a.t);
+      must(s.owner[t] === seat, 'err.notYours');
+      must(canBuild(s, seat, t), 'err.build');
+      s.centres.push(t); s.pool -= CENTRE_COST;
+      ev.push({ k: 'build', p: seat, t });
+      placed(s, seat);
       break;
     }
     case 'trade': {
@@ -311,6 +368,11 @@ export function apply(s, seat, a, rng = secureRandom) {
   s.seq++;
   return ev;
 }
+// on to the attack when no army is left, or none of those left has a place to go
+function placed(s, seat) {
+  if (s.pool > 0 && s.owner.some((o, t) => o === seat && (roomFor(s, t) > 0 || canBuild(s, seat, t)))) return;
+  s.pool = 0; s.phase = 'attack';
+}
 function occupy(s, seat, n, ev) {
   const { from, to } = s.pending;
   s.armies[from] -= n; s.armies[to] = n; s.pending = null;
@@ -322,8 +384,10 @@ function occupy(s, seat, n, ev) {
 // What one player (or a spectator, seat null) may know.
 export function viewFor(s, seat) {
   const over = s.phase === 'over', { deck, discard, frames, players, ...pub } = s;
+  const seen = foggy(s) ? sightOf(s, seat) : null; // hidden armies are sent as 0, with their territories in `hidden`
   return {
-    ...pub, owner: s.owner.slice(), armies: s.armies.slice(), pending: s.pending && { ...s.pending }, me: seat, deckLeft: deck.length,
+    ...pub, owner: s.owner.slice(), armies: s.armies.map((n, t) => (!seen || seen.has(t) ? n : 0)), hidden: seen ? s.owner.flatMap((o, t) => (o >= 0 && !seen.has(t) ? [t] : [])) : [],
+    pending: s.pending && (!seen || seat === s.turn) ? { ...s.pending } : null, centres: s.centres && s.centres.slice(), placed: (s.placed || []).slice(), capitals: s.capitals && s.capitals.slice(), me: seat, deckLeft: deck.length,
     players: players.map((p, i) => ({ ...p, st: { ...p.st }, cards: i === seat ? p.cards.slice() : null, hand: p.cards.length, mission: i === seat || over ? p.mission : null })),
     ...(over ? { frames } : {}),
   };

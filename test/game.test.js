@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { generateMap, clampSize, cleanSeed, validSeed, newSeed, SEED_MAX, SIZE_MAX } from '../public/map.js';
-import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf, isSafe, pointsOf } from '../public/engine.js';
+import { newGame, apply, viewFor, setValue, setsIn, winChance, seededRandom, countOf, armiesOf, incomeOf, missionProgress, mapOf, isSafe, pointsOf, eventsFor } from '../public/engine.js';
 import { chooseAction, autoAction } from '../public/ai.js';
 import { cleanNick, validNick, uniqueNick } from '../public/nick.js';
 import { parseAnnouncement } from '../public/lobby.js';
@@ -188,19 +188,87 @@ const timed = (opt) => ready(3, { missions: false, ...opt });
   assert.deepEqual([s.phase, s.winner, s.why], ['over', me, 'points']);
 }
 
+// --- optional rules ---
+for (const size of [18, 42, 90]) for (const seed of ['20270101', 'AAAAAA', 'RISK22']) { // impassable territories
+  const m = generateMap(seed, size, true), plain = generateMap(seed, size), out = m.territories.filter((t) => t.blocked).map((t) => t.id);
+  assert.ok(out.length >= 1 && out.length <= Math.round(size / 10) && m.playable === size - out.length, `${seed}/${size}: ${out.length} blocked`);
+  const free = m.territories.filter((t) => !t.blocked), seen = new Set([free[0].id]);
+  for (const t of seen) for (const o of m.territories[t].adj) { assert.ok(!out.includes(o)); seen.add(o); }
+  assert.equal(seen.size, m.playable, 'the rest stays connected');
+  assert.ok(m.continents.every((c) => c.territories.length >= 3 && !c.territories.some((t) => out.includes(t))));
+  assert.ok(plain.territories.every((t) => !t.blocked), 'the plain map is not touched');
+  assert.equal(generateMap(seed, size, true), m);
+}
+{
+  const s = ready(3, { blocked: true }), out = mapOf(s).territories.filter((t) => t.blocked).map((t) => t.id);
+  assert.ok(out.every((t) => s.owner[t] === -1 && s.armies[t] === 0 && !s.deck.includes(t)));
+  assert.equal(s.deck.length, mapOf(s).playable + 2);
+  assert.throws(() => apply(s, s.turn, { type: 'place', t: out[0], n: 1 }), /err.notYours/);
+}
+{ // capitals: one each, public, and whoever holds them all wins
+  const s = ready(4, { capitals: true }), me = s.turn;
+  assert.ok(s.capitals.every((t, i) => s.owner[t] === i) && new Set(s.capitals).size === 4);
+  assert.deepEqual(missionProgress(s, me, s.players[me].mission), { have: 1, need: 4 });
+  const to = s.capitals[(me + 1) % 4], from = mapOf(s).territories[to].adj[0];
+  for (const t of s.capitals) if (t !== to) s.owner[t] = me;
+  s.owner[from] = me; s.armies[from] = 9; s.armies[to] = 1; s.phase = 'attack'; s.pool = 0; s.round = 4;
+  assert.throws(() => apply(s, me, { type: 'attack', from, to }), /err.safe/, 'capitals are safe in the first rounds');
+  s.round = 5;
+  apply(s, me, { type: 'attack', from, to }, fixed([6, 6, 6, 1]));
+  if (s.pending) apply(s, me, { type: 'occupy', n: s.pending.max });
+  assert.deepEqual([s.phase, s.winner], ['over', me]);
+  assert.deepEqual(ready(2, { capitals: true }).capitals.map((t) => t == null), [false, false, true], 'the neutral army has none');
+}
+{ // fog: only the armies next to yours, in the position and in the events
+  const s = ready(3, { fog: true }), map = mapOf(s), v = viewFor(s, 0);
+  s.owner.fill(1); s.owner[0] = 0;
+  const near = map.territories[0].adj, far = map.territories.filter((t) => t.id && !near.includes(t.id)).map((t) => t.id), w = viewFor(s, 0);
+  assert.deepEqual(w.hidden, far);
+  assert.ok(far.every((t) => w.armies[t] === 0) && near.every((t) => w.armies[t] === s.armies[t]));
+  assert.ok(v.hidden.every((t) => v.owner[t] !== 0));
+  assert.equal(viewFor(s, null).hidden.length, 42, 'spectators see no armies');
+  const a = far.find((t) => map.territories[t].adj.some((o) => far.includes(o))), b = map.territories[a].adj.find((o) => far.includes(o));
+  const ev = [{ k: 'place', p: 1, t: a, n: 7 }, { k: 'battle', p: 1, q: 2, from: a, to: b, la: 3, taken: true }, { k: 'battle', p: 1, q: 2, from: a, to: b, taken: false }, { k: 'move', p: 1, from: a, to: b, n: 4 }, { k: 'place', p: 1, t: near[0], n: 1 }];
+  assert.deepEqual(eventsFor(s, 0, ev), [{ k: 'took', p: 1, q: 2, to: b }, ev[4]]);
+  s.pending = { from: a, to: b, min: 1, max: 9 }; s.turn = 1;
+  assert.equal(viewFor(s, 0).pending, null);
+  s.phase = 'over'; s.winner = 1; assert.equal(viewFor(s, 0).hidden.length, 0, 'all is shown at the end');
+  assert.equal(eventsFor(ready(3), 0, ev), ev);
+}
+{ // production centres: three armies, and only there more than one reinforcement
+  const s = ready(3, { centres: true }), me = s.turn, [a, b, c] = s.owner.flatMap((o, t) => (o === me ? [t] : []));
+  s.pool = 9;
+  assert.throws(() => apply(s, me, { type: 'place', t: a, n: 2 }), /err.centre/);
+  apply(s, me, { type: 'place', t: a, n: 1 });
+  assert.throws(() => apply(s, me, { type: 'place', t: a, n: 1 }), /err.centre/);
+  apply(s, me, { type: 'build', t: b });
+  assert.deepEqual([s.pool, s.centres], [5, [b]]);
+  assert.throws(() => apply(s, me, { type: 'build', t: b }), /err.build/);
+  assert.throws(() => apply(s, me, { type: 'build', t: s.owner.indexOf((me + 1) % 3) }), /err.notYours/);
+  apply(s, me, { type: 'place', t: b, n: 3 });
+  assert.throws(() => apply(s, me, { type: 'build', t: c }), /err.build/, 'not enough armies');
+  apply(s, me, { type: 'place', t: b, n: 2 });
+  assert.equal(s.phase, 'attack');
+  const one = ready(3, { centres: true }), p = one.turn; // nowhere left to put them: the rest is lost
+  one.owner.fill((p + 1) % 3); one.owner[5] = p; one.pool = 3;
+  apply(one, p, { type: 'place', t: 5, n: 1 });
+  assert.deepEqual([one.phase, one.pool], ['attack', 0]);
+  assert.throws(() => apply(ready(3), ready(3).turn, { type: 'build', t: 0 }));
+}
+
 // --- whole games: they finish, and armies and cards always add up ---
 const styles = ['balanced', 'aggressive', 'cautious'];
 const lengths = [];
-for (const [n, size, missions] of [[2, 18, true], [3, 42, true], [4, 42, true], [6, 42, true], [5, 60, true], [6, 90, true], [3, 24, false]]) for (let g = 0; g < 2; g++) {
+for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocked: true, centres: true }], [4, 42, false, { capitals: true }], [6, 60, false, { capitals: true, blocked: true, centres: true }], [2, 24, false, { capitals: true, centres: true }], [2, 18, true], [3, 42, true], [4, 42, true], [6, 42, true], [5, 60, true], [6, 90, true], [3, 24, false]]) for (let g = 0; g < 2; g++) {
   const rng = seededRandom(`game${n}/${size}/${g}`);
-  const limit = size < 42 ? 0 : 30, ending = g ? 'dice' : 'round';
-  const s = newGame({ seed: 'GAME2' + 'AB'[g], size, missions, limit, ending, players: Array.from({ length: n }, (_, i) => ({ name: 'C' + i, kind: 'computer', level: 1 + ((i + g) % 5), style: styles[i % 3] })) }, rng);
+  const limit = size < 42 || extra.capitals ? 0 : 30, ending = g ? 'dice' : 'round';
+  const s = newGame({ seed: 'GAME2' + 'AB'[g], size, missions, limit, ending, ...extra, players: Array.from({ length: n }, (_, i) => ({ name: 'C' + i, kind: 'computer', level: 1 + ((i + g) % 5), style: styles[i % 3] })) }, rng);
   let steps = 0;
   while (s.phase !== 'over' && steps++ < 60000) {
     if (s.round >= 6) s.played = 30 * 60000; // time is up during the sixth round
     apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, rng), rng);
-    assert.equal(s.deck.length + s.discard.length + s.players.reduce((k, p) => k + p.cards.length, 0), size + 2);
-    assert.ok(s.armies.every((a, t) => a >= 1 || s.pending?.to === t));
+    assert.equal(s.deck.length + s.discard.length + s.players.reduce((k, p) => k + p.cards.length, 0), mapOf(s).playable + 2);
+    assert.ok(s.armies.every((a, t) => a >= 1 || s.pending?.to === t || s.owner[t] === -1));
   }
   assert.equal(s.phase, 'over', `${n} players on ${size} territories: the game ends`);
   if (limit && ending === 'round') assert.ok(s.round <= 7, 'a timed game ends with its round');

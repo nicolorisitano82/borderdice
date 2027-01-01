@@ -33,7 +33,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   scene.add(sun);
 
   let root = null, map = null, land = [], tokens = [], unit = 1, last = null, lastUi = {}, byContinent = false, hover = -1, insets = { left: 0, right: 0, top: 0, bottom: 0 };
-  let dirty = true;
+  let dirty = true, marks = { id: '', list: [] };
   const held = new Map(); // territory -> what it still shows while an animation is on its way
   let lively = true;
   const anims = new Set(); // functions (now) => still running
@@ -58,6 +58,36 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     return mat;
   }
 
+  // small signs next to the armies: a capital (a star in the colour of its first owner), a production centre
+  const signs = new Map();
+  function sign(kind, color = '') {
+    const id = kind + color;
+    if (signs.has(id)) return signs.get(id);
+    const c = document.createElement('canvas'); c.width = c.height = 96;
+    const g = c.getContext('2d'); g.lineJoin = 'round'; g.beginPath();
+    if (kind === 'capital') {
+      for (let i = 0; i < 10; i++) { const r = i % 2 ? 18 : 42, a = (i * Math.PI) / 5 - Math.PI / 2; g[i ? 'lineTo' : 'moveTo'](48 + Math.cos(a) * r, 50 + Math.sin(a) * r); }
+      g.closePath(); g.lineWidth = 14; g.strokeStyle = '#081a20'; g.stroke(); g.lineWidth = 7; g.strokeStyle = '#ffdf7a'; g.stroke(); g.fillStyle = PLAYER_COLORS[color] || '#ffdf7a';
+    } else { // a factory: saw-tooth roof and a chimney
+      for (const [i, [x, y]] of [[12, 84], [12, 46], [32, 30], [32, 46], [52, 30], [52, 46], [66, 46], [68, 12], [80, 12], [84, 84]].entries()) g[i ? 'lineTo' : 'moveTo'](x, y);
+      g.closePath(); g.lineWidth = 12; g.strokeStyle = '#081a20'; g.stroke(); g.fillStyle = '#ffdf7a';
+    }
+    g.fill();
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }); signs.set(id, mat);
+    return mat;
+  }
+  function showSigns(v) {
+    const list = v ? [...(v.capitals || []).flatMap((t, i) => (t == null ? [] : [[t, 'capital', v.players[i].color, -1]])), ...(v.centres || []).map((t) => [t, 'centre', '', 1])] : [], id = list.join();
+    if (id === marks.id) return;
+    for (const m of marks.list) m.removeFromParent();
+    marks = { id, list: list.flatMap(([t, kind, color, side]) => {
+      const k = tokens[t]; if (!k) return [];
+      const m = new THREE.Sprite(sign(kind, color)), r = k.num.userData.size / 2.9;
+      m.scale.setScalar(r * 1.9); m.position.set(k.x + side * r * 1.6, UP + 0.3, k.z - r * 1.1); m.renderOrder = 6; root.add(m); return [m];
+    }) };
+  }
+
   function seaTexture(m) { // depth lines around the coasts, as on a nautical chart
     const k = 5, c = document.createElement('canvas'); c.width = m.W * k; c.height = m.H * k;
     const g = c.getContext('2d'), img = g.createImageData(c.width, c.height), d = m.sea;
@@ -80,7 +110,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   function setMap(m) {
     if (map === m) return;
     if (root) { scene.remove(root); root.traverse((o) => { if (o.isSprite) return; o.geometry?.dispose(); for (const mat of [o.material].flat()) { mat?.map?.dispose(); mat?.dispose(); } }); }
-    map = m; unit = WIDTH / m.W; root = new THREE.Group(); scene.add(root); land = []; tokens = []; last = null; held.clear(); anims.clear(); fx.clear();
+    map = m; unit = WIDTH / m.W; root = new THREE.Group(); scene.add(root); land = []; tokens = []; marks = { id: '', list: [] }; last = null; held.clear(); anims.clear(); fx.clear();
     const size = [m.W * unit, m.H * unit];
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshStandardMaterial({ map: seaTexture(m), roughness: 0.85 }));
     sea.rotation.x = -Math.PI / 2; sea.receiveShadow = true; root.add(sea);
@@ -101,6 +131,10 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
         mesh.add(line);
       }
       root.add(mesh); land.push(mesh);
+      if (t.blocked) { // mountains: nobody passes
+        const rock = new THREE.MeshStandardMaterial({ color: '#5b666a', roughness: 1, flatShading: true }), s = Math.max(0.3, Math.min(0.62, t.room * unit * 0.75));
+        for (const [dx, dz, q] of [[0, 0, 1], [-0.75, 0.3, 0.62], [0.7, 0.35, 0.7], [0.15, -0.6, 0.55]]) { const peak = new THREE.Mesh(new THREE.ConeGeometry(s * q * 0.8, s * q * 1.7, 5), rock); peak.position.set(px(t.x) + dx * s, UP + s * q * 0.85, pz(t.y) + dz * s); peak.rotation.y = dx * 3; peak.castShadow = true; root.add(peak); }
+      }
       const r = Math.max(0.24, Math.min(0.42, t.room * unit * 0.6));
       const stack = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.06, 1, 28), new THREE.MeshStandardMaterial({ roughness: 0.45 }));
       stack.castShadow = true;
@@ -135,24 +169,27 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     last = v; lastUi = ui;
     if (!map) return;
     const c = new THREE.Color();
+    showSigns(v);
+    const unseen = new Set(v?.hidden);
     map.territories.forEach((t, i) => {
       const was = v && held.get(i), owner = was ? was.owner : v?.owner[i];
-      const own = v && owner < v.players.length ? v.players[owner].color : null;
+      const own = v?.players[owner]?.color || null;
       const [top] = land[i].material, sel = ui.from === i || ui.to === i, target = ui.targets?.has(i);
       c.set(byContinent || !own ? CONTINENT_COLORS[t.continent % CONTINENT_COLORS.length] : PLAYER_COLORS[own]);
+      if (t.blocked) c.set('#3c484c');
       if (!byContinent && own) c.lerp(new THREE.Color('#1d3b40'), 0.2);
       if (ui.targets && !target && !sel) c.lerp(new THREE.Color('#1d3b40'), 0.38);
       top.color.copy(c);
       top.emissive.set(sel ? '#5a5032' : target ? '#3a3212' : hover === i ? '#1c2a2a' : '#000000');
       const lift = sel ? 0.16 : target ? 0.07 : 0;
       land[i].position.y = lift;
-      const k = tokens[i], n = was ? was.armies : v ? v.armies[i] : 0;
-      k.stack.visible = k.num.visible = !!v && n > 0;
+      const k = tokens[i], fogged = !was && unseen.has(i), n = was ? was.armies : fogged ? 1 : v ? v.armies[i] : 0;
+      k.stack.visible = k.num.visible = !!v && !!own && (n > 0 || !!was);
       if (!k.num.visible) return;
       const h = 0.07 + 0.055 * Math.min(9, Math.sqrt(n) * 1.5);
       k.stack.scale.y = h; k.stack.position.set(k.x, UP + lift + h / 2, k.z);
       k.stack.material.color.set(PLAYER_COLORS[own]).multiplyScalar(0.72);
-      k.num.material = badge(own, n, sel ? 'sel' : target ? 'target' : '');
+      k.num.material = badge(own, fogged || n < 1 ? '?' : n, sel ? 'sel' : target ? 'target' : '');
       k.num.position.set(k.x, UP + lift + h + 0.1, k.z);
     });
     renderer.shadowMap.needsUpdate = true; dirty = true;
@@ -241,6 +278,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
       animate(ms, (p) => { m.visible = true; m.position.y = TOP + 0.15 + (1 - p * p) * 3.4; m.scale.y = SOLDIER * (1 + 0.35 * (1 - p)); }, () => { m.removeFromParent(); if (i === many - 1) { free(); pulse(t); ring(t, color, 1.1); } }, i * 55);
     }
   }
+  function raise(t, color) { if (tokens[t] && !still()) { pulse(t, 0.6); ring(t, color, 1.8); burst(t, 'yellow', 16); } } // a new production centre
   // moving armies, at the end of a turn or into a conquered territory
   function move(from, to, n, color) {
     if (!tokens[from] || !tokens[to]) return;
@@ -308,7 +346,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   });
 
   return {
-    setMap, update, place, move, battle, fit,
+    setMap, update, place, raise, move, battle, fit,
     lively(on) { lively = on; },
     get busy() { return anims.size + held.size; }, // for tests
     insets(next) { if (JSON.stringify(next) !== JSON.stringify(insets)) { insets = next; fit(); } },

@@ -19,7 +19,7 @@ import { createLobby } from './lobby.js';
 import { cleanNick, validNick, uniqueNick } from './nick.js';
 import { createTable } from './table.js';
 import { validSeed, SIZE_MIN, SIZE_MAX, clampSize } from './map.js';
-import { MAX_PLAYERS, LIMITS } from './engine.js';
+import { MAX_PLAYERS, LIMITS, eventsFor } from './engine.js';
 
 const APP_ID = 'borderdice-v1';
 const TOKEN_KEY = 'borderdice.token', ROOM_KEY = 'borderdice.room';
@@ -40,17 +40,18 @@ function myToken() {
 // what a public room says about itself in the lobby
 function readInfo(c) {
   if (!validSeed(c.seed) || !within(c.size, SIZE_MIN, SIZE_MAX) || !within(c.max, 2, MAX_PLAYERS) || !within(c.n, 1, MAX_PLAYERS)) return null;
-  return { seed: c.seed, size: c.size, max: c.max, n: Math.min(c.n, c.max), missions: c.missions !== false, clock: CLOCKS.includes(c.clock) ? c.clock : 0, limit: LIMITS.includes(c.limit) ? c.limit : 0, ending: c.ending === 'dice' ? 'dice' : 'round', fill: c.fill === true };
+  return { seed: c.seed, size: c.size, max: c.max, n: Math.min(c.n, c.max), missions: c.missions !== false, clock: CLOCKS.includes(c.clock) ? c.clock : 0, limit: LIMITS.includes(c.limit) ? c.limit : 0, ending: c.ending === 'dice' ? 'dice' : 'round', capitals: c.capitals === true, fog: c.fog === true, blocked: c.blocked === true, centres: c.centres === true, fill: c.fill === true };
 }
 // a room's settings as sent by its host
 function readCfg(c) {
   const i = c && readInfo({ ...c, n: 1 });
-  return i && { seed: i.seed, size: i.size, max: i.max, missions: i.missions, clock: i.clock, limit: i.limit, ending: i.ending, fill: i.fill, autoSetup: c.autoSetup === true, public: c.public === true };
+  return i && { seed: i.seed, size: i.size, max: i.max, missions: i.missions, clock: i.clock, limit: i.limit, ending: i.ending, capitals: i.capitals, fog: i.fog, blocked: i.blocked, centres: i.centres, fill: i.fill, autoSetup: c.autoSetup === true, public: c.public === true };
 }
 // a guest draws what the host sends: refuse anything that could break the page
 function goodView(v) {
   return v && validSeed(v.seed) && within(v.size, SIZE_MIN, SIZE_MAX) && Array.isArray(v.players) && within(v.players.length, 2, MAX_PLAYERS) && v.players.every((p) => p && typeof p === 'object' && p.st && typeof p.st === 'object')
-    && Array.isArray(v.owner) && v.owner.length === v.size && v.owner.every((o) => within(o, 0, v.players.length - 1))
+    && Array.isArray(v.owner) && v.owner.length === v.size && v.owner.every((o) => within(o, v.blocked === true ? -1 : 0, v.players.length - 1))
+    && [v.hidden, v.centres, v.placed, v.capitals].every((l) => l == null || (Array.isArray(l) && l.every((t) => t === null || within(t, 0, v.size - 1))))
     && Array.isArray(v.armies) && v.armies.length === v.size && v.armies.every((a) => within(a, 0, 1e6)) && within(v.turn, 0, v.players.length - 1);
 }
 
@@ -87,12 +88,12 @@ export function createNet({ on, getNick, getLang }) {
   function announce() {
     if (role !== 'host') return;
     const humans = seats.length || 1;
-    lobby.announce({ code, lang: getLang(), name: seats[0].name, live: started, seed: cfg.seed, size: cfg.size, max: cfg.max, n: humans, missions: cfg.missions, clock: cfg.clock, limit: cfg.limit, ending: cfg.ending, fill: cfg.fill }).catch(() => {});
+    lobby.announce({ code, lang: getLang(), name: seats[0].name, live: started, seed: cfg.seed, size: cfg.size, max: cfg.max, n: humans, missions: cfg.missions, clock: cfg.clock, limit: cfg.limit, ending: cfg.ending, capitals: cfg.capitals, fog: cfg.fog, blocked: cfg.blocked, centres: cfg.centres, fill: cfg.fill }).catch(() => {});
   }
   function tellGame(ev = [], only = null) {
     const left = table.left();
-    for (const id of only ? [only] : everyone()) { const k = seatOf(id); sendTo(id, { t: 'game', view: table.view(k < 0 ? null : k), ev, left }); }
-    if (!only) { on.game(table.view(0), ev, left); save(); }
+    for (const id of only ? [only] : everyone()) { const k = seatOf(id); sendTo(id, { t: 'game', view: table.view(k < 0 ? null : k), ev: eventsFor(table.state, k < 0 ? null : k, ev), left }); }
+    if (!only) { on.game(table.view(0), eventsFor(table.state, 0, ev), left); save(); }
   }
   let saveTimer = null;
   function save() {
