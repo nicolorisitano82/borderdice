@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Borderdice: world conquest on a new map every game</title>
+<meta name="description" content="A free world conquest game with dice. Every game has its own map, grown from a seed you can share. 2 to 6 players, online with friends or against the computer. No account.">
+<link rel="canonical" href="https://nicolorisitano82.github.io/borderdice/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderdice">
+<meta property="og:url" content="https://nicolorisitano82.github.io/borderdice/">
+<meta property="og:title" content="Borderdice: world conquest on a new map every game">
+<meta property="og:description" content="Roll dice, hold continents, take the world. 2 to 6 players, in the browser, no account.">
+<meta property="og:image" content="https://nicolorisitano82.github.io/borderdice/board.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#16505e">
+<link rel="icon" type="image/svg+xml" href="play/icons/icon.svg">
+<link rel="apple-touch-icon" href="play/icons/icon-192.png">
+<style>
+:root { color-scheme: dark; --sea: #16505e; --deep: #0e2c35; --ink: #eef5f2; --soft: #b9d0cf; --gold: #f0b944; --dark: #10252b; --head: "Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--deep); color: var(--ink); font: 17px/1.55 "Avenir Next", "Segoe UI", system-ui, sans-serif; overflow-x: clip; }
+.band { padding: clamp(36px, 6vw, 84px) max(5vw, 16px, calc((100vw - 1180px) / 2)); }
+h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; padding: 0; } ol, ul { list-style: none; }
+h1 { font: 800 clamp(52px, 8vw, 92px)/.95 var(--head); } h2 { font: 800 clamp(32px, 4vw, 46px)/1.05 var(--head); text-wrap: balance; } h3 { font: 700 23px/1.2 var(--head); }
+a { color: inherit; } :focus-visible { outline: 3px solid #ffe08a; outline-offset: 3px; }
+.btn, button { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 8px 20px; border-radius: 8px; border: 2px solid transparent; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; color: var(--ink); background: #0e2c35; }
+.btn:hover, button:hover { border-color: var(--gold); } .gold { background: var(--gold); color: #1c1603; } .gold:hover { background: #ffcf66; }
+header { background: var(--sea); padding-block: 22px clamp(28px, 4vw, 56px) !important; }
+nav { display: flex; gap: 22px; justify-content: flex-end; font-weight: 600; } nav a { text-decoration: none; padding: 8px 0; } nav a:hover { text-decoration: underline; }
+.hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(24px, 4vw, 60px); align-items: center; }
+.hero p { margin: 18px 0 26px; font-size: 19px; max-width: 34ch; }
+#map { width: 100%; aspect-ratio: 1.6; display: block; }
+form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 14px; }
+label { display: grid; gap: 4px; font-size: 14px; color: var(--soft); flex: 1 1 150px; } input, select { min-height: 46px; width: 100%; font: inherit; color: var(--ink); background: #0c3540; border: 1px solid #4b8290; border-radius: 8px; padding: 8px 12px; }
+#info { margin: 10px 0 0; font-size: 15px; color: var(--soft); max-width: none; }
+.turn { background: #e9e0c8; color: var(--dark); } .turn ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(20px, 3vw, 44px); margin-top: 30px; } .turn li { border-top: 4px solid var(--dark); padding-top: 14px; } .turn li p { margin-top: 6px; }
+.dice { display: flex; gap: 5px; margin: 14px 0 4px; align-items: center; font-size: 15px; font-weight: 600; } .dice b { width: 34px; height: 34px; border-radius: 7px; display: grid; place-items: center; color: #fff; background: #c23f30; font-size: 18px; } .dice b.d { background: #2f6fbd; } .dice span { width: 76px; }
+.shot { background: #0a2028; display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: clamp(24px, 4vw, 60px); align-items: center; } .shot img { width: 100%; height: auto; border-radius: 10px; display: block; } .shot p { margin-top: 14px; }
+.facts { background: var(--sea); } .facts dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px clamp(20px, 3vw, 44px); margin-top: 30px; } dt { font: 700 23px/1.2 var(--head); } dd { margin-top: 6px; color: #d6e6e3; }
+.end { text-align: center; } .end .btn { margin-top: 24px; } footer { border-top: 1px solid #2a5663; padding-block: 24px !important; font-size: 15px; color: var(--soft); display: flex; flex-wrap: wrap; gap: 8px 24px; } footer span { flex: 1 1 320px; }
+@media (max-width: 820px) { .hero, .shot, .turn ol, .facts dl { grid-template-columns: minmax(0, 1fr); } .hero p { max-width: none; } nav { justify-content: flex-start; margin-bottom: 20px; } .shot img { order: 1; } }
+@media (max-width: 1040px) and (min-width: 821px) { .facts dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header class="band">
+  <nav><a href="#turn">How to play</a><a href="#online">Online</a><a href="https://github.com/nicolorisitano82/borderdice">Source code</a></nav>
+  <div class="hero">
+    <div>
+      <h1>Borderdice</h1>
+      <p>A world conquest game with dice, and a different world every time. Play friends online or the computer, free and without an account.</p>
+      <a class="btn gold" href="play/">Play now</a>
+    </div>
+    <div>
+      <canvas id="map" role="img" aria-label="The map grown from this seed"></canvas>
+      <form id="form">
+        <label>Map seed<input id="seed" maxlength="12" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label>Size<select id="size"><option value="24">Small, 24 territories</option><option value="42" selected>Medium, 42 territories</option><option value="60">Large, 60 territories</option><option value="84">Huge, 84 territories</option></select></label>
+        <button type="submit">Play this map</button>
+      </form>
+      <p id="info">Type anything: the same seed and size always grow the same map. Today's date is a good one to share.</p>
+    </div>
+  </div>
+</header>
+<main>
+  <section class="band turn" id="turn">
+    <h2>A turn has three parts</h2>
+    <ol>
+      <li><h3>Reinforce</h3><p>One army for every three territories, at least three. Hold a whole continent and you get more. Trade sets of cards for up to twelve armies, plus two for each card of a territory you own.</p></li>
+      <li><h3>Attack</h3><p>Up to three dice each. Compare them from the highest: the lower one loses an army, and ties go to the defender.</p>
+        <div class="dice" aria-hidden="true"><span>Attacker</span><b>6</b><b>4</b><b>2</b></div><div class="dice" aria-hidden="true"><span>Defender</span><b class="d">5</b><b class="d">4</b><b class="d">1</b></div><p>Here the defender loses two armies, the attacker one.</p></li>
+      <li><h3>Move</h3><p>Shift armies once between two bordering territories, then the turn passes. If you conquered something, you draw a card.</p></li>
+    </ol>
+  </section>
+  <section class="band shot">
+    <img src="board.jpg" width="1300" height="800" alt="A game in progress: a 3D map with the armies of each player" loading="lazy">
+    <div><h2>Win by secret mission, or take it all</h2><p>Each player gets a hidden goal: hold certain continents, conquer a number of territories, or destroy one army. Prefer it simple? Choose total conquest.</p><p>Maps go from 18 to 90 territories, so a game can be a quick skirmish or a long war.</p></div>
+  </section>
+  <section class="band facts" id="online">
+    <h2>Made for playing together</h2>
+    <dl>
+      <div><dt>2 to 6 players</dt><dd>People and computers in any mix, online or passing one screen around. Computers have five levels and three styles.</dd></div>
+      <div><dt>Rooms</dt><dd>Open one to everybody, or keep it private and send the code. Spectators can watch.</dd></div>
+      <div><dt>Browser to browser</dt><dd>Players connect directly, with no game server. The player who opens the room rolls the dice for everyone, so play with people you trust.</dd></div>
+      <div><dt>Nobody gets stuck</dt><dd>If someone drops out, the computer plays for them until they return. An optional clock keeps turns short.</dd></div>
+      <div><dt>Chat and replay</dt><dd>Talk and react during the game, then watch it again turn by turn when it ends.</dd></div>
+      <div><dt>Works offline</dt><dd>Install it on your phone or computer and play against the computer without a connection.</dd></div>
+    </dl>
+  </section>
+  <section class="band end"><h2>The next map is waiting</h2><a class="btn gold" href="play/">Play now</a></section>
+</main>
+<footer class="band"><span>Borderdice is an independent project, not affiliated with the publishers of any board game.</span><a href="https://github.com/nicolorisitano82/borderdice/blob/main/LICENSE">MIT License</a><a href="https://nicolorisitano82.github.io/tri-d-chess/">Also by the author: Tri-D Chess</a></footer>
+<script type="module">
+import { generateMap, cleanSeed } from './play/map.js';
+import { drawMini } from './play/mini.js';
+const $ = (id) => document.getElementById(id), d = new Date();
+const today = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+const seed = () => cleanSeed($('seed').value) || today;
+const draw = () => drawMini($('map'), generateMap(seed(), +$('size').value));
+let timer;
+const soon = () => { clearTimeout(timer); timer = setTimeout(draw, 80); };
+$('seed').value = today;
+$('seed').oninput = $('size').onchange = soon;
+$('form').onsubmit = (e) => { e.preventDefault(); location.href = `play/?${new URLSearchParams({ seed: seed(), size: $('size').value })}`; };
+addEventListener('resize', soon);
+draw();
+</script>
+</body>
+</html>
