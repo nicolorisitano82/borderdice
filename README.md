@@ -6,6 +6,7 @@
 
 **▶ Play:** https://nicolorisitano82.github.io/borderdice/play/
 **Website:** https://nicolorisitano82.github.io/borderdice/
+**Desktop app:** [macOS](https://github.com/nicolorisitano82/borderdice/releases/latest/download/Borderdice-mac.dmg) · [Windows](https://github.com/nicolorisitano82/borderdice/releases/latest/download/Borderdice-windows-setup.exe)
 
 ![A game in progress](website/board.jpg)
 
@@ -32,6 +33,15 @@ The player who opens a room is the host: their page rolls the dice and sends eac
 
 <img src="website/newspaper.jpg" width="420" alt="The front page printed at the end of a game: the winner, the map, the main events and the numbers">
 
+## Desktop app
+
+The same game in its own window, made with [Tauri](https://tauri.app/). It plays with people in the browser version, and offline against the computer.
+
+- [macOS](https://github.com/nicolorisitano82/borderdice/releases/latest/download/Borderdice-mac.dmg) 13.3 or later, Apple silicon and Intel
+- [Windows](https://github.com/nicolorisitano82/borderdice/releases/latest/download/Borderdice-windows-setup.exe) 10 or 11, 64 bit
+
+The app is not signed with a paid certificate, so the system warns you the first time. It is built from this repository by [GitHub Actions](.github/workflows/desktop.yml). If you choose to trust it: on a Mac, try to open it, then go to System Settings, Privacy & Security, and choose Open Anyway; on Windows, choose More info, then Run anyway. There are no automatic updates: new versions are on the [releases page](https://github.com/nicolorisitano82/borderdice/releases/latest).
+
 ## Development
 
 ```
@@ -40,6 +50,7 @@ npm start      # http://localhost:4173
 npm test
 npm run preview # the whole site, presentation page included
 npm run build  # static site in docs/, for GitHub Pages
+npm run desktop # the desktop app for this computer: needs Rust
 ```
 
 | Path | |
@@ -54,6 +65,7 @@ npm run build  # static site in docs/, for GitHub Pages
 | `public/story.js`, `public/print.js` | the story of a finished war, and its newspaper and armistice |
 | `public/armies.js`, `public/music.js` | armies and their symbols, music |
 | `website/` | presentation page |
+| `src-tauri/` | desktop app: a tag such as `v1.11.1` builds it and publishes a release |
 | `public/board.js` | 3D map, with Three.js |
 | `public/main.js`, `public/text.js`, `public/i18n.js`, `public/nick.js` | page, texts and rules, translations, nicknames |
 
@@ -88,6 +100,7 @@ Borderdice is an independent project, not affiliated with the publishers of any 
 - **In rete** tra browser, con stanze pubbliche o private, chat, spettatori, tempo per turno, rivincita e replay.
 - **Nickname** da 2 a 24 caratteri, salvato sul dispositivo. Anche la stanza può avere un soprannome, e in ogni stanza puoi usare un nickname diverso.
 - **Installabile** e giocabile anche offline contro il computer. In inglese, con traduzione italiana.
+- **App per computer**: [macOS](https://github.com/nicolorisitano82/borderdice/releases/latest/download/Borderdice-mac.dmg) (13.3 o successivo) e [Windows](https://github.com/nicolorisitano82/borderdice/releases/latest/download/Borderdice-windows-setup.exe) (10 o 11). Gioca anche con chi usa il browser. Non è firmata con un certificato a pagamento, quindi la prima volta il sistema avvisa. Se ti fidi: su Mac prova ad aprirla, poi Impostazioni di Sistema, Privacy e sicurezza, Apri comunque; su Windows, Ulteriori informazioni, poi Esegui comunque. Non si aggiorna da sola.
 
 Chi apre la stanza ospita la partita: la sua pagina lancia i dadi. Modificando il codice potrebbe barare, quindi gioca con persone di cui ti fidi.
 
