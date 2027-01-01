@@ -56,6 +56,8 @@ function goodView(v) {
     && [v.truces, v.offers].every((l) => l == null || (Array.isArray(l) && l.every((x) => x && within(x.a, 0, v.players.length - 1) && within(x.b, 0, v.players.length - 1) && within(x.until ?? x.n, 1, 1e6))))
     && (!v.truces || (Array.isArray(v.offers) && Array.isArray(v.shame) && v.rest && typeof v.rest === 'object'))
     && [v.hidden, v.centres, v.placed, v.capitals].every((l) => l == null || (Array.isArray(l) && l.every((t) => t === null || within(t, 0, v.size - 1))))
+    && (v.frames == null || (Array.isArray(v.frames) && v.frames.length <= 600 && v.frames.every((f) => f && within(f.r, 0, 1e6) && within(f.p, 0, v.players.length - 1) && Array.isArray(f.b) && f.b.length === v.size && f.b.every((x) => within(x, -1000, v.players.length * 1000)))))
+    && (v.saga == null || (Array.isArray(v.saga) && v.saga.length <= 80 && v.saga.every((e) => e && within(e.r, 0, 1e6) && [e.p, e.q].every((p) => within(p, 0, v.players.length - 1)) && [e.la, e.ld, e.n].every((n) => n == null || within(n, 0, 1e6)) && (e.to == null || within(e.to, 0, v.size - 1)))))
     && Array.isArray(v.armies) && v.armies.length === v.size && v.armies.every((a) => within(a, 0, 1e6)) && within(v.turn, 0, v.players.length - 1);
 }
 

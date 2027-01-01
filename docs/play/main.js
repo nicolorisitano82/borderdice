@@ -114,7 +114,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.9.1';
+const VERSION = '1.10.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -689,9 +689,29 @@ function showResult() {
     el('p', {}, mark(w), ' ', v.why === 'points' ? t('over.points', { n: pointsOf(v, v.winner) }) : v.why === 'last' ? t('over.last') : t('over.mission', { m: m(v.winner).now(v.winner) })),
     el('div.row', {}, host && !worldOf(v.seed) && el('button.primary', { type: 'button', onclick: () => again(true) }, t('over.newMap')), host && el(worldOf(v.seed) ? 'button.primary' : 'button', { type: 'button', onclick: () => again(false) }, t('over.again')),
       !host && net.role === 'guest' && el('button.primary', { type: 'button', onclick: (e) => { net.again(); e.target.disabled = true; e.target.textContent = t('over.asked'); } }, t('over.ask')),
-      v.frames?.length > 1 && el('button', { type: 'button', onclick: startReplay }, t('over.replay')), el('button', { type: 'button', onclick: closeDialog }, t('over.map')), el('button', { type: 'button', onclick: leaveGame }, t('over.home'))),
+      v.frames?.length > 1 && el('button', { type: 'button', onclick: startReplay }, t('over.replay')), v.phase === 'over' && v.frames?.length > 1 && el('button', { type: 'button', onclick: () => showPrint() }, t('pr.title')), el('button', { type: 'button', onclick: closeDialog }, t('over.map')), el('button', { type: 'button', onclick: leaveGame }, t('over.home'))),
     seedLine(v), statsTable(v), v.missions && el('div', {}, el('h3', {}, t('over.missions')), el('ul', {}, v.players.flatMap((p, i) => (p.mission ? [el('li', { style: 'margin-top:5px' }, mark(p), ` ${nameOf(i)}: ${m(i).plain}`)] : []))))], { wide: true });
   $('dlgBody').className = 'win';
+}
+// The war on paper: a newspaper or a treaty, to keep or to share. Made here, sent nowhere.
+let printed = null; // { view, lang, paper: {canvas, jpeg, pdf, url}, treaty: … }
+async function showPrint(kind = store.get('borderdice.print') === 'treaty' ? 'treaty' : 'paper') {
+  const v = G?.view; if (v?.phase !== 'over') return;
+  store.set('borderdice.print', kind);
+  const tabs = el('div.seg', {}, ['paper', 'treaty'].map((k) => el('button', { type: 'button', 'aria-pressed': String(k === kind), onclick: () => showPrint(k) }, t('pr.' + k)))), hold = el('div.sheet', {}, el('p.note', {}, t('pr.wait'))), row = el('div.row');
+  openDialog('print', [head(t('pr.title')), tabs, hold, row, el('p.note', {}, t('pr.note'))], { wide: true });
+  try {
+    const P = await import('./print.js'), lang = getLang();
+    if (printed?.view !== v || printed.lang !== lang) { for (const k of ['paper', 'treaty']) if (printed?.[k]) URL.revokeObjectURL(printed[k].url); printed = { view: v, lang, story: (await import('./story.js')).tellStory(v, lang) }; }
+    const mine = printed;
+    if (!mine[kind]) { await new Promise((r) => setTimeout(r, 30)); const jpeg = await P.toJpeg(await (kind === 'paper' ? P.newspaper : P.treaty)(mine.story)); mine[kind] = { jpeg, pdf: await P.toPdf(jpeg), url: URL.createObjectURL(jpeg) }; }
+    if (!hold.isConnected) return; // closed, or the other one was chosen meanwhile
+    const { jpeg, pdf, url } = mine[kind], base = `borderdice-${t('pr.' + kind).toLowerCase()}-${new Date().toISOString().slice(0, 10)}`, file = new File([jpeg], `${base}.jpg`, { type: 'image/jpeg' });
+    const save = (blob, name) => { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+    const b = (key, f, cls = '') => el(`button${cls}`, { type: 'button', onclick: f }, t(key)), can = !!navigator.canShare?.({ files: [file] });
+    hold.replaceChildren(el('img', { src: url, alt: `${t('pr.' + kind)}: ${mine.story.why}` }));
+    row.replaceChildren(...[can && b('day.share', () => navigator.share({ files: [file] }).catch((e) => { if (e.name !== 'AbortError') toast(t('pr.fail')); }), '.primary'), b('pr.jpeg', () => save(jpeg, `${base}.jpg`), can ? '' : '.primary'), b('pr.pdf', () => save(pdf, `${base}.pdf`)), b('over.back', showResult)].filter(Boolean));
+  } catch (e) { console.error(e); if (hold.isConnected) hold.replaceChildren(el('p', {}, t('pr.fail'))); }
 }
 let rpTimer = null;
 function startReplay() {
@@ -779,7 +799,7 @@ function showDaily() {
     r.how === 'beaten' && el('p', {}, mark(v.players[v.winner]), ' ', t('over.mission', { m: missionText(v.players[v.winner].mission, v).now(v.winner) })),
     trendRow(r), el('p.note', {}, t(r.practice ? 'day.practice' : 'day.tomorrow')),
     el('div.row', {}, el('button.primary', { type: 'button', onclick: () => shareDaily(day, r) }, t('day.share')), el('button', { type: 'button', onclick: () => { closeDialog(); startDaily(); } }, t('day.again')),
-      v.frames?.length > 1 && el('button', { type: 'button', onclick: startReplay }, t('over.replay')), el('button', { type: 'button', onclick: closeDialog }, t('over.map')), el('button', { type: 'button', onclick: leaveGame }, t('over.home'))),
+      v.frames?.length > 1 && el('button', { type: 'button', onclick: startReplay }, t('over.replay')), v.phase === 'over' && v.frames?.length > 1 && el('button', { type: 'button', onclick: () => showPrint() }, t('pr.title')), el('button', { type: 'button', onclick: closeDialog }, t('over.map')), el('button', { type: 'button', onclick: leaveGame }, t('over.home'))),
     statsTable(v)], { wide: true });
 }
 function startLocal(cfg, players) { openLocal({ ...cfg, players }); table.start(cfg, players); }

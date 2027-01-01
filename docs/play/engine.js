@@ -301,7 +301,17 @@ const must = (ok, why) => { if (!ok) throw new Error(why); };
 
 // Apply one action of the player in `seat`. Changes the state and returns the events to show.
 // Error messages are keys of the page's translations (err.*).
-export function apply(s, seat, a, rng = secureRandom) {
+// what will be told about the war when it is over (story.js): of the battles only the bloodiest, and the best defence
+function note(s, r, ev) {
+  const log = (s.saga ??= []), best = (k, e, n) => { const i = log.findIndex((x) => x.k === k); if (i >= 0 && log[i].n >= n) return; if (i >= 0) log.splice(i, 1); log.push({ k, r, p: e.p, q: e.q, to: e.to, la: e.la, ld: e.ld, taken: e.taken, n }); };
+  for (const e of ev) {
+    if (e.k === 'battle') { if (e.la + e.ld >= 6) best('battle', e, e.la + e.ld); if (!e.taken && e.la - e.ld >= 5) best('stand', e, e.la - e.ld); }
+    if (['truce', 'betray'].includes(e.k) && log.length < 60) log.push({ k: e.k, r, p: e.p, q: e.q, n: e.n });
+    if (e.k === 'out') log.push({ k: 'out', r, p: e.by, q: e.p });
+  }
+}
+export function apply(s, seat, a, rng = secureRandom) { const r = s.round, ev = step(s, seat, a, rng); note(s, r, ev); return ev; }
+function step(s, seat, a, rng) {
   must(a && typeof a === 'object', 'err.bad');
   must(s.phase !== 'over', 'err.over');
   if (['offer', 'answer', 'withdraw'].includes(a.type)) { const ev = []; must(int(seat) && plays(s.players[seat]), 'err.bad'); deal(s, seat, a, ev); s.seq++; return ev; }
@@ -455,14 +465,14 @@ function occupy(s, seat, n, ev) {
 
 // What one player (or a spectator, seat null) may know.
 export function viewFor(s, seat) {
-  const over = s.phase === 'over', { deck, discard, frames, players, made, ...pub } = s;
+  const over = s.phase === 'over', { deck, discard, frames, saga, players, made, ...pub } = s;
   const seen = foggy(s) ? sightOf(s, seat) : null; // hidden armies are sent as 0, with their territories in `hidden`
   return {
     ...pub, owner: s.owner.slice(), armies: s.armies.map((n, t) => (!seen || seen.has(t) ? n : 0)), hidden: seen ? s.owner.flatMap((o, t) => (o >= 0 && !seen.has(t) ? [t] : [])) : [],
     pending: s.pending && (!seen || seat === s.turn) ? { ...s.pending } : null, centres: s.centres && s.centres.slice(), placed: (s.placed || []).slice(), capitals: s.capitals && s.capitals.slice(), me: seat,
     ...(s.truces && { truces: s.truces.map((x) => ({ ...x })), offers: s.offers.filter((o) => o.a === seat || o.b === seat).map((o) => ({ ...o })), rest: { ...s.rest }, shame: s.shame.slice() }), deckLeft: deck.length,
     players: players.map((p, i) => ({ ...p, st: { ...p.st }, cards: i === seat ? p.cards.slice() : null, hand: p.cards.length, mission: i === seat || over ? p.mission : null })),
-    ...(over ? { frames } : {}),
+    ...(over ? { frames, saga } : {}),
   };
 }
 

@@ -297,6 +297,23 @@ for (const [n, size, missions, extra = {}] of [[3, 42, true, { fog: true, blocke
   assert.equal(viewFor(s, 1).players[0].army, 'samurai');
 }
 
+// --- the story of the war ---
+{
+  const { tellStory } = await import('../public/story.js'), { ARMY_KEYS } = await import('../public/armies.js'); let kinds = new Set();
+  for (let k = 0; k < 14; k++) {
+    const n = 2 + (k % 5), s = newGame({ seed: k % 3 ? 'storia' + k : '@europe', size: 36, missions: k % 2 === 0, autoSetup: true, truces: true, blocked: k % 4 === 0, rounds: k % 2 ? 9 : 0, players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, kind: 'computer', level: 3, army: ARMY_KEYS[(k + i) % ARMY_KEYS.length] })) });
+    for (let i = 0; s.phase !== 'over' && i < 20000; i++) { const o = s.offers?.[0]; if (o) apply(s, o.b, answerTruce(viewFor(s, o.b), o.b, o.a)); else apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn)); }
+    assert.equal(s.phase, 'over'); const v = JSON.parse(JSON.stringify(viewFor(s, 0))); assert.ok(Array.isArray(v.saga)); for (const e of v.saga) kinds.add(e.k);
+    for (const lang of ['it', 'en']) {
+      const x = tellStory(v, lang), all = JSON.stringify([x.facts, x.why, x.who, x.place]);
+      assert.ok(x.facts.length >= 1 && x.facts.length <= 6 && !/undefined|null,|NaN/.test(all.replace(/"army":null/g, '')), all); assert.ok(x.facts.every((f, i) => !i || f.round >= x.facts[i - 1].round));
+      assert.equal(x.curve.at(-1)[v.winner], x.land);
+    }
+    delete v.saga; for (const p of v.players) delete p.army; assert.ok(tellStory(v, 'it').facts.length >= 1, 'a game saved by an older version');
+  }
+  assert.ok(['battle', 'stand', 'truce', 'out'].every((k) => kinds.has(k)), [...kinds].join());
+}
+
 // --- music ---
 {
   const { FANFARE } = await import('../public/music.js');

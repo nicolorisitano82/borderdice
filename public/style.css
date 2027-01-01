@@ -174,3 +174,5 @@ select { appearance: none; -webkit-appearance: none; background-image: url("data
 #glory.still, #glory.still * { animation: none; }
 @keyframes gl-in { from { opacity: 0; } } @keyframes gl-turn { to { transform: rotate(1turn); } } @keyframes gl-up { from { opacity: 0; transform: translateY(24px); } } @keyframes gl-pop { from { opacity: 0; transform: scale(.1) rotate(-40deg); } } @keyframes gl-wreath { from { opacity: 0; transform: scale(1.7); } } @keyframes gl-drop { from { transform: translateY(-105%); } } @keyframes gl-sway { from { transform: rotate(-1.2deg); } to { transform: rotate(1.2deg); } } @keyframes gl-fall { to { transform: translate(var(--s), 108vh) rotate(700deg); } }
 @media (max-width: 640px) { #glory .banner { height: 34vh; width: 20vw; } }
+/* the war on paper */
+.sheet { min-height: 200px; display: grid; place-items: center; } .sheet img { width: 100%; max-width: 560px; height: auto; display: block; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
