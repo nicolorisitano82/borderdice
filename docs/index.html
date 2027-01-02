@@ -51,6 +51,7 @@ h1 small { display: block; font: 700 clamp(22px, 2.6vw, 30px)/1.2 var(--head); m
 .extra { background: #e9e0c8; color: var(--dark); } .extra dd { color: inherit; } .extra p { margin-top: 24px; }
 .faq dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px clamp(20px, 4vw, 60px); margin-top: 30px; }
 .end { text-align: center; } .end .btn { margin-top: 24px; } footer { border-top: 1px solid #2a5663; padding-block: 24px !important; font-size: 15px; color: var(--soft); display: flex; flex-wrap: wrap; gap: 8px 24px; } footer span { flex: 1 1 320px; }
+#share, .hero .btn { margin-bottom: 8px; } dialog { width: min(430px, calc(100vw - 32px)); background: var(--sea); color: var(--ink); border: 1px solid #4b8290; border-radius: 12px; padding: 24px; } dialog::backdrop { background: rgba(8, 28, 35, .7); } #shareTo { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 @media (max-width: 820px) { .hero, .shot, .story, .turn ol, .facts dl, .faq dl { grid-template-columns: minmax(0, 1fr); } .hero p { max-width: none; } nav { justify-content: flex-start; margin-bottom: 20px; } .shot img { order: 1; } }
 @media (max-width: 1040px) and (min-width: 821px) { .facts dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
@@ -62,7 +63,7 @@ h1 small { display: block; font: 700 clamp(22px, 2.6vw, 30px)/1.2 var(--head); m
     <div>
       <h1>Borderdice <small>The free online world conquest game, on a new map every time</small></h1>
       <p>Roll dice, hold continents, take the world. Play friends online or the computer, in your browser and without an account.</p>
-      <a class="btn gold" href="play/">Play now</a> <a class="btn" href="play/?daily">Daily challenge</a>
+      <a class="btn gold" href="play/">Play now</a> <a class="btn" href="play/?daily">Daily challenge</a> <button type="button" id="share" aria-haspopup="dialog">Share</button>
     </div>
     <div>
       <canvas id="map" role="img" aria-label="The map grown from this seed"></canvas>
@@ -148,6 +149,7 @@ h1 small { display: block; font: 700 clamp(22px, 2.6vw, 30px)/1.2 var(--head); m
   <section class="band end"><h2>The next map is waiting</h2><a class="btn gold" href="play/">Play now</a></section>
 </main>
 <footer class="band"><a href="rules/">Rules</a><span>Borderdice is an independent project, not affiliated with the publishers of any board game.</span><a href="https://github.com/nicolorisitano82/borderdice/blob/main/LICENSE">MIT License</a><a href="https://nicolorisitano82.github.io/tri-d-chess/">Also by the author: Tri-D Chess</a></footer>
+<dialog id="shareBox" aria-labelledby="shareH"><h2 id="shareH">Share Borderdice</h2><div id="shareTo"></div><form method="dialog"><button>Close</button></form></dialog>
 <script type="module">
 import { generateMap, cleanSeed } from './play/map.js';
 import { drawMini } from './play/mini.js';
@@ -160,6 +162,13 @@ const soon = () => { clearTimeout(timer); timer = setTimeout(draw, 80); };
 $('seed').value = today;
 $('seed').oninput = $('size').onchange = soon;
 $('form').onsubmit = (e) => { e.preventDefault(); location.href = `play/?${new URLSearchParams({ seed: seed(), size: $('size').value })}`; };
+const url = 'https://nicolorisitano82.github.io/borderdice/', text = 'Borderdice: conquer the world with dice, on a new map every game. Free, in your browser, alone or with friends.', E = encodeURIComponent;
+const to = { WhatsApp: `https://wa.me/?text=${E(text + ' ' + url)}`, Telegram: `https://t.me/share/url?url=${E(url)}&text=${E(text)}`, X: `https://x.com/intent/post?text=${E(text)}&url=${E(url)}`, Threads: `https://www.threads.net/intent/post?text=${E(text + ' ' + url)}`, Facebook: `https://www.facebook.com/sharer/sharer.php?u=${E(url)}` };
+for (const [name, href] of Object.entries(to)) $('shareTo').append(Object.assign(document.createElement('a'), { className: 'btn', href, target: '_blank', rel: 'noopener noreferrer', textContent: name }));
+const copy = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Copy link', onclick: () => navigator.clipboard?.writeText(url).then(() => { copy.textContent = 'Link copied'; setTimeout(() => { copy.textContent = 'Copy link'; }, 2500); }, () => {}) });
+$('shareTo').append(copy);
+// phones have their own sheet with every app
+$('share').onclick = () => { const list = () => $('shareBox').showModal(); if (navigator.share && matchMedia('(pointer: coarse)').matches) navigator.share({ title: 'Borderdice', text, url }).catch((e) => { if (e.name !== 'AbortError') list(); }); else list(); };
 addEventListener('resize', soon);
 draw();
 </script>

@@ -116,7 +116,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -301,9 +301,21 @@ function setUrl(code, watch) {
 // --- waiting room ------------------------------------------------------------------------------------------
 let room = null;
 const PUBLIC_URL = 'https://nicolorisitano82.github.io/borderdice/play/';
+// links that open each network with the message ready
+const socials = (text, url, E = encodeURIComponent) => ({ WhatsApp: `https://wa.me/?text=${E(text + ' ' + url)}`, Telegram: `https://t.me/share/url?url=${E(url)}&text=${E(text)}`, X: `https://x.com/intent/post?text=${E(text)}&url=${E(url)}`, Threads: `https://www.threads.net/intent/post?text=${E(text + ' ' + url)}`, Facebook: `https://www.facebook.com/sharer/sharer.php?u=${E(url)}` });
 const pageUrl = () => (/^(127\.|\[::1\]|(tauri\.)?localhost)/.test(location.host) ? PUBLIC_URL : location.origin + location.pathname);
 const inviteUrl = () => `${pageUrl()}?room=${net.code}`;
 // a link that opens the new game form on this very map
+// share the game itself: phones have their own sheet with every app, elsewhere a list of networks
+function shareGame() {
+  const url = pageUrl(), text = t('share.game', { g: GAME_NAME }), native = typeof navigator.share === 'function';
+  const list = () => openDialog('share', [el('h2', {}, t('share.title')), el('p', {}, text), el('div.links', {},
+    ...Object.entries(socials(text, url)).map(([name, href]) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', onclick: closeDialog }, name)),
+    el('button', { type: 'button', onclick: () => navigator.clipboard?.writeText(url).then(() => { closeDialog(); toast(t('wait.copied')); }, () => {}) }, t('wait.copy'))), el('button', { type: 'button', onclick: closeDialog }, t('ui.close'))]);
+  if (native && matchMedia('(pointer: coarse)').matches) navigator.share({ title: GAME_NAME, text, url }).catch((e) => { if (e.name !== 'AbortError') list(); });
+  else list();
+}
+$('shareGame').onclick = shareGame;
 const copyMap = (seed, size) => navigator.clipboard?.writeText(`${pageUrl()}?${new URLSearchParams({ seed, size })}`).then(() => toast(t('seed.copied')), () => {});
 const seedLine = (v) => el('p.seedline', {}, el('span', {}, mapText(v.seed, v.size)), el('button', { type: 'button', onclick: () => copyMap(v.seed, v.size) }, t('wait.copy')));
 function renderWait() {
@@ -328,8 +340,8 @@ function renderWait() {
   const enough = room.seats.length > 1 || c.fill;
   $('waitStart').disabled = !enough;
   $('waitStatus').textContent = [room.lost ? t('net.lost') : host ? (enough ? '' : t('wait.need')) : room.you == null ? t('wait.watching') : t('wait.host', { n: room.seats[0].name }), room.watchers ? t('wait.watchers', { n: room.watchers }) : ''].filter(Boolean).join(' ');
-  const url = inviteUrl(), text = t('share.msg', { g: GAME_NAME, t: c.size, c: roomName(c, net.code) }), E = encodeURIComponent;
-  const to = { WhatsApp: `https://wa.me/?text=${E(text + ' ' + url)}`, Telegram: `https://t.me/share/url?url=${E(url)}&text=${E(text)}`, X: `https://x.com/intent/post?text=${E(text)}&url=${E(url)}`, Threads: `https://www.threads.net/intent/post?text=${E(text + ' ' + url)}`, Facebook: `https://www.facebook.com/sharer/sharer.php?u=${E(url)}` };
+  const url = inviteUrl(), text = t('share.msg', { g: GAME_NAME, t: c.size, c: roomName(c, net.code) });
+  const to = socials(text, url);
   for (const a of document.querySelectorAll('[data-sh]')) Object.assign(a, { href: to[a.dataset.sh], target: '_blank', rel: 'noopener noreferrer' });
   $('shNative').hidden = typeof navigator.share !== 'function';
   $('shNative').onclick = () => navigator.share({ title: GAME_NAME, text, url }).catch(() => {});
