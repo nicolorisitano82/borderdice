@@ -373,6 +373,12 @@ for (const ending of ['round', 'dice']) for (let k = 0; k < 6; k++) {
   apply(s, 0, { type: 'sail', z, to: y, ships: 1, subs: 1 }); no(s, { type: 'sail', z: y, to: z, ships: 1 }, 'err.sailed');
   const t2 = [...arms.ferries(s, 0, port).keys()].find((t) => !mapOf(s).territories[port].adj.includes(t)); s.armies[port] = 9;
   if (t2 != null) { no(s, { type: 'fortify', from: port, to: t2, n: 4 }, 'err.hold'); apply(s, 0, { type: 'fortify', from: port, to: t2, n: 3 }); assert.equal(s.turn, 2); }
+  // in the last move tanks and aircraft go along, unless left behind or the destination has one
+  for (const [opt, has, want] of [[{}, 0, [0, 0, 1, 1]], [{ tank: false }, 0, [1, 0, 0, 1]], [{ plane: false }, 0, [0, 1, 1, 0]], [{ tank: false, plane: false }, 0, [1, 1, 0, 0]], [{}, 1, [1, 0, 1, 1]]]) {
+    const w = start(), ter = mapOf(w).territories, from = ter.findIndex((x, i) => w.owner[i] === 0 && x.adj.some((j) => w.owner[j] === 0)), to = ter[from].adj.find((j) => w.owner[j] === 0);
+    w.phase = 'fortify'; w.armies[from] = 5; w.arms.tank[from] = w.arms.plane[from] = 1; w.arms.tank[to] = has;
+    apply(w, 0, { type: 'fortify', from, to, n: 1, ...opt }); assert.deepEqual([w.arms.tank[from], w.arms.plane[from], w.arms.tank[to], w.arms.plane[to]], want);
+  }
   // without the rule nothing changes, and computers finish their games with no limit
   assert.ok(!('arms' in newGame({ seed: 'A', size: 42, players: human(3) }))); no(ready(3), { type: 'buy', what: 'tank', t: 0 }, 'err.bad');
   for (let g = 0; g < 6; g++) {

@@ -78,7 +78,9 @@ export function seized(s, from, to) { // what stood there is destroyed; the tank
   s.arms.tank[to] = s.arms.plane[to] = 0;
   if (from != null && s.arms.tank[from]) { s.arms.tank[from] = 0; s.arms.tank[to] = 1; }
 }
-export function moved(s, from, to) { if (s.arms) for (const k of ['tank', 'plane']) if (s.arms[k][from] && !s.arms[k][to]) { s.arms[k][from] = 0; s.arms[k][to] = 1; } }
+// what can go along with armies moving by land; the player may leave it behind with tank: false, plane: false
+export const along = (s, from, to) => (s.arms ? ['tank', 'plane'].filter((k) => s.arms[k][from] && !s.arms[k][to]) : []);
+export function moved(s, from, to, a = {}) { for (const k of along(s, from, to)) if (a[k] !== false) { s.arms[k][from] = 0; s.arms[k][to] = 1; } }
 export function disband(s, seat) { if (s.arms) for (const z of s.arms.sea) z[seat] = [0, 0]; }
 
 // --- actions ---

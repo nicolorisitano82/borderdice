@@ -116,7 +116,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.13.1';
+const VERSION = '1.13.2';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -685,7 +685,7 @@ function renderBar() {
     if (sel.to == null && sel.from != null && arms.canFly(v, v.me, sel.from)) acts.push(btn('b.fly', () => { sel = { fly: sel.from }; render(); }));
     if (sel.to == null) acts.push(el('span.grow'), btn('b.toFortify', () => act({ type: 'endAttack' })), btn('b.end', () => act({ type: 'end' })));
   } else {
-    if (sel.to != null) { text = t('do.fortN', { a: terr(sel.from), b: terr(sel.to) }); acts = [...slider(1, mostTo(sel.from, sel.to)), btn('b.move', () => act({ type: 'fortify', ...sel, n: amount }), 'primary'), btn('b.cancel', () => { sel = {}; render(); }, 'quiet')]; }
+    if (sel.to != null) { text = t('do.fortN', { a: terr(sel.from), b: terr(sel.to) }); const by = G.map.territories[sel.from].adj.includes(sel.to) ? arms.along(v, sel.from, sel.to) : []; acts = [...slider(1, mostTo(sel.from, sel.to)), ...(by.length ? [el('div.takes', {}, by.map((k) => el('label.check.along', {}, el('input', { type: 'checkbox', checked: sel[k] !== false, onchange: (e) => { sel[k] = e.target.checked; } }), el('span', {}, t('b.along.' + k)))))] : []), btn('b.move', () => act({ type: 'fortify', ...sel, n: amount }), 'primary'), btn('b.cancel', () => { sel = {}; render(); }, 'quiet')]; }
     else { text = sel.from != null ? t('do.fortTo', { a: terr(sel.from) }) : t('do.fortify'); acts = [el('span.grow'), btn('b.end', () => act({ type: 'end' }), 'primary')]; }
   }
   const order = ['reinforce', 'attack', 'fortify'], at = order.indexOf(v.phase);

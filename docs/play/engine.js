@@ -457,7 +457,7 @@ function step(s, seat, a, rng) {
       must(int(a.n) && a.n >= 1 && a.n < s.armies[from], 'err.pool');
       must(!ferry || a.n <= ferry.n, 'err.hold');
       s.armies[from] -= a.n; s.armies[to] += a.n;
-      if (near) arms.moved(s, from, to); // tanks and aircraft go along where there is room for them
+      if (near) arms.moved(s, from, to, a); // tanks and aircraft go along where there is room for them, unless left behind
       ev.push({ k: 'move', p: seat, from, to, n: a.n, ...(ferry && { z: ferry.z }) });
       checkWin(s, ev);
       if (s.phase !== 'over') endTurn(s, ev);
