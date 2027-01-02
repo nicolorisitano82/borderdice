@@ -8,6 +8,7 @@ import { chooseAction, autoAction, answerTruce } from '../public/ai.js';
 import { dailyConfig, dailyDice, dailyResult, numberOf, validDay, streakOf } from '../public/daily.js';
 import { cleanNick, validNick, uniqueNick } from '../public/nick.js';
 import { parseAnnouncement } from '../public/lobby.js';
+import { makePause, readPause, openLock, openGame, printOf, sameMap } from '../public/pause.js';
 
 // --- maps ---
 for (const size of [18, 24, 42, 67, SIZE_MAX]) for (const seed of ['AAAAAA', 'RISK22', 'ZZ9ZZ9']) {
@@ -536,6 +537,27 @@ assert.equal(uniqueNick('x'.repeat(24), ['x'.repeat(24)], () => 'zzzzz').length,
   assert.equal(read({ seed: 'x'.repeat(13) }), null);
   assert.equal(read({ seed: 'a', code: 'AAAAAAAA' }), null);
   assert.equal(read({ seed: 'a' }, 'other'), null);
+}
+
+// --- pause files: the same hash for everybody, and nothing can be read or changed on one's own ---
+{
+  const rng = seededRandom('pause'), players = ['Ada', 'Bob', 'Cleo'].map((name) => ({ name, kind: 'human', level: 3, style: 'balanced', army: null })), cfg = { seed: 'PAUSE', size: 24, blocked: false };
+  const s = newGame({ ...cfg, autoSetup: true, special: true, truces: true, players }, rng);
+  for (let k = 0; k < 120; k++) apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, rng), rng);
+  const state = JSON.parse(JSON.stringify(s)), { host, files } = await makePause({ room: 'ABCDEFGH', cfg, players, state, guests: [1, 2], view: (k) => viewFor(s, k) }), yes = () => true, copy = (x) => JSON.parse(JSON.stringify(x));
+  assert.ok(host.hash === files[1].hash && host.hash === files[2].hash && !files[0]);
+  assert.ok(!JSON.stringify(host).includes('"mission"') && !host.key, 'the host cannot read the game alone');
+  const read = await readPause(JSON.stringify(host, null, 2), yes);
+  assert.ok(read && await sameMap(read) && await readPause(files[1], yes));
+  for (const k of [1, 2]) assert.deepEqual(await openGame(read, await openLock(read, k, files[k].secret)), state, 'one guest is enough to open it');
+  assert.equal(await openLock(read, 2, files[1].secret), null, 'a file opens its own seat only');
+  for (const change of [(f) => { f.round++; }, (f) => { f.players[1].name = 'Eve'; }, (f) => { f.cfg.size = 42; }, (f) => { f.sealed.data = (f.sealed.data[0] === 'A' ? 'B' : 'A') + f.sealed.data.slice(1); }, (f) => { f.locks[1] = f.locks[2]; }, (f) => { f.key = 'AAAA'; }, (f) => { delete f.map; }]) { const f = copy(host); change(f); assert.equal(await readPause(f, yes), null, String(change)); }
+  const again = copy(state); again.players[1].name = 'Bobby'; again.played = 9e9;
+  assert.equal(await printOf(viewFor(again, 1)), files[1].seen, 'the same position, also with another name');
+  for (const change of [(x) => { x.armies[3]++; }, (x) => { x.owner[0] = (x.owner[0] + 1) % 3; }, (x) => { x.players[1].cards.push(5); }, (x) => { x.players[0].cards.push(5); }]) { const x = copy(state); change(x); assert.notEqual(await printOf(viewFor(x, 1)), files[1].seen, String(change)); }
+  const alone = await makePause({ room: 'ABCDEFGH', cfg, players, state, guests: [], view: () => null });
+  assert.deepEqual(await openGame(await readPause(alone.host, yes), null), state);
+  assert.equal(await readPause('{', yes), null);
 }
 
 console.log('game.test.js: all tests passed (rounds: ' + lengths.join(' ') + ')');

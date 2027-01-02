@@ -46,7 +46,7 @@ function openDialog(kind, nodes, { wide = false, modal = false } = {}) {
 }
 const closeDialog = () => { if (dlg.open) dlg.close(); dlgKind = null; };
 dlg.addEventListener('cancel', (e) => { if (dlg.dataset.modal) e.preventDefault(); });
-dlg.addEventListener('close', () => { dlgKind = null; });
+dlg.addEventListener('close', () => { if (!dlg.open) dlgKind = null; }); // the event comes late: another one may be open already
 dlg.addEventListener('click', (e) => { if (e.target === dlg && !dlg.dataset.modal) closeDialog(); });
 const head = (text) => el('div.panehead', {}, el('h2', {}, text), el('button.quiet', { type: 'button', onclick: closeDialog, 'aria-label': t('ui.close') }, '×'));
 
@@ -117,7 +117,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.16.0';
+const VERSION = '1.17.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -225,9 +225,45 @@ $('go').onclick = () => {
 const tab = (v) => { $('home').dataset.tab = v; $('tabRooms').setAttribute('aria-selected', String(v === 'rooms')); $('tabNew').setAttribute('aria-selected', String(v === 'new')); drawPreview(); };
 $('tabRooms').onclick = () => tab('rooms'); $('tabNew').onclick = () => tab('new');
 
+// --- paused games: one file for each player, also kept in this browser (see pause.js) ---
+const PAUSE_KEY = 'borderdice.pauses';
+const pauses = () => store.get(PAUSE_KEY) || {};
+function keepPause(f, yes = true) { const all = pauses(); if (yes) all[f.room] = f; else delete all[f.room]; store.set(PAUSE_KEY, Object.keys(all).length ? all : null); renderResume(); return pauses()[f.room]?.hash === f.hash; }
+const pauseText = (f) => `${new Date(f.at).toLocaleDateString(getLang(), { day: 'numeric', month: 'long', year: 'numeric' })}, ${t('pan.round', { n: f.round })}: ${f.players.map((p) => p.name).join(', ')}`;
+const pauseFile = (f) => new File([JSON.stringify(f, null, 1)], `borderdice-${f.room}-${f.kind === 'host' ? 'host' : f.players[f.seat].name.replace(/[^\p{L}\p{N}]+/gu, '-')}.json`, { type: 'application/json' });
+function savePause(f) { const file = pauseFile(f), a = el('a', { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+function dropPause(f) { openDialog('drop', [head(t('ps.dropQ')), el('p', {}, t('ps.dropText')), el('div.row', {}, el('button.danger', { type: 'button', onclick: () => { keepPause(f, false); closeDialog(); } }, t('home.drop')), el('button', { type: 'button', onclick: () => savePause(f) }, t('ps.file')), el('button', { type: 'button', onclick: closeDialog }, t('ui.close')))]); }
+function showPaused(f) {
+  const kept = keepPause(f), file = pauseFile(f), can = !!navigator.canShare?.({ files: [file] });
+  openDialog('paused', [head(t('ps.title')), el('p', {}, t(f.kind === 'host' ? 'ps.doneHost' : 'ps.doneGuest', { n: f.players[0].name })), el('p', {}, t(kept ? 'ps.kept' : 'ps.notKept')), el('p.note', {}, t('ps.hash'), ' ', el('code.hash', {}, f.hash)),
+    el('div.row', {}, el('button.primary', { type: 'button', onclick: () => savePause(f) }, t('ps.file')), can && el('button', { type: 'button', onclick: () => navigator.share({ files: [file] }).catch(() => {}) }, t('day.share')), el('button', { type: 'button', onclick: closeDialog }, t('ui.close')))]);
+}
+function usePause(f) {
+  if (!net) return toast(t('net.unavailable'));
+  keepPause(f); askNotify();
+  if (f.kind === 'host') return net.resume(f);
+  room = null; $('waitTitle').textContent = t('wait.title', { c: f.room }); net.join(f.room, false, f); setUrl(f.room); show('wait'); renderWait();
+}
+$('pauseOpen').onclick = () => $('pauseIn').click();
+$('pauseIn').onchange = async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  const text = file.size < 8e6 ? await file.text() : ''; e.target.value = '';
+  if (!net) return toast(t('net.unavailable'));
+  const f = await readPauseFile(text);
+  if (f) usePause(f); else toast(t('ps.bad'), 6000);
+};
+// the question, and who has answered
+function showPausing(p) {
+  const names = (k) => room?.seats[k]?.name || '', host = p.you === 0, asked = p.need.includes(p.you) && !p.yes.includes(p.you), b = (key, f, cls = '') => el(`button${cls}`, { type: 'button', onclick: f }, t(key));
+  openDialog('pause', [el('h2', {}, t(host ? 'ps.asking' : 'ps.asked', { n: names(0) })), el('p', {}, t('ps.explain')), el('ul.votes', {}, p.need.map((k) => el('li', {}, mark(G?.view?.players[k] || { color: COLORS[k] }), ' ', names(k), ' ', el('b', {}, t(p.yes.includes(k) ? 'ps.yes' : 'ps.waiting'))))),
+    el('div.row', {}, asked && b('ps.accept', () => net.pauseOk(true), '.primary'), asked && b('ps.refuse', () => net.pauseOk(false)), host && b('ps.cancel', () => net.unpause()))], { modal: true });
+}
+
+const reopen = () => (net.saved()?.pass ? net.reopen() : withNick(() => net.reopen())); // a paused game has its names already
 function renderResume() {
   const box = $('resume'), rows = [], local = store.get(LOCAL_KEY), room = net?.saved();
-  if (room) rows.push(el('div', {}, el('button.primary', { type: 'button', onclick: () => withNick(() => net.reopen()) }, t('home.reopen', { c: roomName(room.cfg, room.code) })), el('button.quiet', { type: 'button', onclick: () => { net.forget(); renderResume(); } }, t('home.drop'))));
+  if (room) rows.push(el('div', {}, el('button.primary', { type: 'button', onclick: reopen }, t('home.reopen', { c: roomName(room.cfg, room.code) })), el('button.quiet', { type: 'button', onclick: () => { net.forget(); renderResume(); } }, t('home.drop'))));
+  for (const f of Object.values(pauses()).sort((a, b) => b.at - a.at)) if (f.room !== room?.code) rows.push(el('div.paused', {}, el('span', {}, el('b', {}, t('ps.title')), ' ', pauseText(f)), el('button.primary', { type: 'button', onclick: () => usePause(f) }, t('ps.back')), el('button', { type: 'button', onclick: () => savePause(f) }, t('ps.file')), el('button.quiet', { type: 'button', onclick: () => dropPause(f) }, t('home.drop'))));
   if (local?.state) rows.push(el('div', {}, el('button.primary', { type: 'button', onclick: resumeLocal }, t('home.continue')), el('button.quiet', { type: 'button', onclick: () => { store.set(LOCAL_KEY, null); renderResume(); } }, t('home.drop'))));
   box.replaceChildren(...rows); box.hidden = !rows.length;
 }
@@ -297,6 +333,8 @@ $('codeForm').onsubmit = (e) => { e.preventDefault(); const c = readCode(); if (
 $('codeWatch').onclick = () => { const c = readCode(); if (c) enter(c, true); };
 function enter(code, watch = false) {
   if (!net) return toast(t('net.unavailable'));
+  const file = !watch && pauses()[code];
+  if (file) return usePause(file);
   const go = () => { askNotify(); room = null; $('waitTitle').textContent = t('wait.title', { c: code }); net.join(code, watch); setUrl(code, watch); show('wait'); renderWait(); };
   if (watch) go(); else withNick(go);
 }
@@ -329,25 +367,27 @@ const seedLine = (v) => el('p.seedline', {}, el('span', {}, mapText(v.seed, v.si
 function renderWait() {
   const host = net.role === 'host';
   for (const id of ['waitBody', 'waitStyleField', 'invite']) $(id).hidden = !room;
-  $('waitStart').hidden = !host;
-  if (!room) { $('waitNote').textContent = ''; $('waitStatus').textContent = t('wait.connecting'); return; }
-  const c = room.cfg;
+  $('waitStart').hidden = !host; $('waitStart').textContent = t('wait.start'); $('waitNameField').hidden = true;
+  if (!room) { $('waitNote').textContent = ''; $('waitStatus').textContent = t(pauses()[net.code]?.kind === 'player' ? 'ps.waitHost' : 'wait.connecting', { n: pauses()[net.code]?.players[0].name }); return; }
+  const c = room.cfg, again = !!room.resume; // again: a paused game, with its own players and nobody else
   $('waitTitle').textContent = c.title || t('wait.title', { c: net.code });
-  $('waitNameField').hidden = !host; if (document.activeElement !== $('waitName')) $('waitName').value = c.title;
-  $('waitNote').textContent = (c.title ? t('wait.title', { c: net.code }) + '. ' : '') + t(c.public ? 'wait.public' : 'wait.private');
+  $('waitNameField').hidden = !host || again; if (document.activeElement !== $('waitName')) $('waitName').value = c.title;
+  $('waitNote').textContent = (c.title ? t('wait.title', { c: net.code }) + '. ' : '') + t(again ? 'ps.room' : c.public ? 'wait.public' : 'wait.private');
   $('waitInfo').textContent = [sizeText(c.seed, c.size), goalText(c), ...extrasText(c), ...lengthText(c), c.clock ? t('rooms.secs', { n: c.clock }) : t('rooms.noClock')].join(' · ');
   $('waitSeed').textContent = worldOf(c.seed) ? '' : mapText(c.seed, c.size);
-  $('waitReroll').hidden = !host || !!worldOf(c.seed);
+  $('waitReroll').hidden = again || !host || !!worldOf(c.seed);
   drawMini($('waitMap'), generateMap(c.seed, c.size, c.blocked), form.style);
-  $('waitSeats').replaceChildren(...Array.from({ length: c.max }, (_, i) => {
+  $('waitSeats').replaceChildren(...Array.from({ length: again ? room.seats.length : c.max }, (_, i) => {
     const s = room.seats[i];
     if (!s) return el('li.seat.free', {}, t(c.fill ? 'wait.fill' : 'wait.free'));
-    const tags = [i === 0 && t('wait.hostTag'), i === room.you && t('wait.you'), !s.on && t('wait.off')].filter(Boolean).join(', ');
-    return el('li.seat', {}, i === room.you ? armyBtn(COLORS[i], s.army, s.name, () => askArmy(COLORS[i], s.army, new Map(room.seats.flatMap((x, j) => (x.army && j !== i ? [[x.army, x.name]] : []))), (a) => { setArmy(a); net.army(a); }, false)) : mark({ color: COLORS[i], army: s.army }), el('span.nm', {}, s.name, tags && el('small', {}, ` ${tags}`)), i === room.you && el('button', { type: 'button', onclick: askRoomNick }, t('nick.edit')), host && i > 0 && el('button', { type: 'button', 'aria-label': t('wait.kick', { n: s.name }), title: t('wait.kick', { n: s.name }), onclick: () => net.kick(i) }, '×'));
+    const tags = [i === 0 && t('wait.hostTag'), i === room.you && t('wait.you'), !s.on && t(again ? 'ps.absent' : 'wait.off')].filter(Boolean).join(', ');
+    return el('li.seat', {}, i === room.you && !again ? armyBtn(COLORS[i], s.army, s.name, () => askArmy(COLORS[i], s.army, new Map(room.seats.flatMap((x, j) => (x.army && j !== i ? [[x.army, x.name]] : []))), (a) => { setArmy(a); net.army(a); }, false)) : mark({ color: COLORS[i], army: s.army }), el('span.nm', {}, s.name, tags && el('small', {}, ` ${tags}`)), i === room.you && !again && el('button', { type: 'button', onclick: askRoomNick }, t('nick.edit')), host && !again && i > 0 && el('button', { type: 'button', 'aria-label': t('wait.kick', { n: s.name }), title: t('wait.kick', { n: s.name }), onclick: () => net.kick(i) }, '×'));
   }));
-  const enough = room.seats.length > 1 || c.fill;
+  const guests = room.seats.filter((s, i) => i && s.kind === 'human'), absent = again ? guests.filter((s) => !s.on).map((s) => s.name) : [];
+  const enough = again ? !guests.length || absent.length < guests.length : room.seats.length > 1 || c.fill;
+  if (again) $('waitStart').textContent = absent.length && enough ? t('ps.goWithout', { n: absent.join(', ') }) : t('ps.go');
   $('waitStart').disabled = !enough;
-  $('waitStatus').textContent = [room.lost ? t('net.lost') : host ? (enough ? '' : t('wait.need')) : room.you == null ? t('wait.watching') : t('wait.host', { n: room.seats[0].name }), room.watchers ? t('wait.watchers', { n: room.watchers }) : ''].filter(Boolean).join(' ');
+  $('waitStatus').textContent = [room.lost ? t('net.lost') : again && host ? (absent.length ? t(enough ? 'ps.someMissing' : 'ps.needOne', { n: absent.join(', ') }) : t('ps.allHere')) : host ? (enough ? '' : t('wait.need')) : room.you == null ? t('wait.watching') : t('wait.host', { n: room.seats[0].name }), room.watchers ? t('wait.watchers', { n: room.watchers }) : ''].filter(Boolean).join(' ');
   const url = inviteUrl(), text = t('share.msg', { g: GAME_NAME, t: c.size, c: roomName(c, net.code) });
   const to = socials(text, url);
   for (const a of document.querySelectorAll('[data-sh]')) Object.assign(a, { href: to[a.dataset.sh], target: '_blank', rel: 'noopener noreferrer' });
@@ -734,6 +774,7 @@ function openPanel(kind) {
   if (kind === 'mission') { openDialog('mission', []); renderSecret(); }
   if (kind === 'menu') openDialog('menu', [head(`${GAME_NAME} · ${t('pan.round', { n: v.round || 1 })}`), el('div.menu', {}, open('list'), open('stats'), open('log'), open('cont'),
     el('button', { type: 'button', onclick: () => { board.fit(); closeDialog(); } }, t('pan.view')), el('button', { type: 'button', 'aria-pressed': String(contView), onclick: () => { contView = !contView; board.continents(contView); closeDialog(); } }, t('pan.contView')),
+    G.mode === 'net' && net.canPause() && el('button', { type: 'button', onclick: () => { closeDialog(); net.pause(); } }, t('ps.menu')),
     G.mode === 'net' && room?.you != null && el('button', { type: 'button', onclick: askRoomNick }, t('nick.room')),
     el('button', { type: 'button', onclick: showRules }, t('ui.rules')), el('button', { type: 'button', onclick: () => setHc(!document.body.classList.contains('hc')) }, t('pan.hc')),
     el('button', { type: 'button', 'aria-pressed': String(!store.get('borderdice.still')), onclick: () => { setStill(!store.get('borderdice.still')); closeDialog(); } }, t(store.get('borderdice.still') ? 'pan.animOn' : 'pan.animOff')),
@@ -916,7 +957,7 @@ const back = () => { if (!document.hidden) { unseen = 0; document.title = PAGE_T
 document.addEventListener('visibilitychange', back); addEventListener('focus', back);
 
 // --- network -----------------------------------------------------------------------------------------------------------------
-let net = null;
+let net = null, readPauseFile = null;
 const chat = createChat({ t, onLangChange, send: (d) => net?.chat(d) });
 const on = {
   rooms(list, n) { rooms = list; relays = n; renderRooms(); },
@@ -933,11 +974,17 @@ const on = {
   game(view, ev, left) {
     if (!G || G.mode !== 'net' || ev.some((e) => e.k === 'start')) { endReplay(); begin('net', (a) => net.act(a)); const kept = store.get(NET_STYLE); G.style = !ev.some((e) => e.k === 'start') && kept?.code === net.code && STYLES.includes(kept.style) ? kept.style : form.style; store.set(NET_STYLE, { code: net.code, style: G.style }); G.deal = (a) => net.act(a); if (ev.length) notify(t('n.start'), 'start'); }
     receive(view, ev, left);
+    if (view.phase === 'over' && pauses()[net.code]) keepPause({ room: net.code }, false); // that game is finished
     if (view.phase === 'over' && ev.length) notify(t('n.over'), 'over');
   },
   chat(d, from) { if (chat.receive(d, from) && d.t === 'chat') notify(`${from.name}: ${String(d.text).slice(0, 140)}`, 'chat'); },
   error(key) { sent = false; toast(t(key)); if (G?.view) render(); },
   notice(key, vars) { const s = t(key, vars); toast(s, key === 'nick.clash' ? 7000 : undefined); chat.system(s); },
+  pausing(p, by) {
+    if (p) { const first = dlgKind !== 'pause'; showPausing(p); if (first && p.you) notify(t('ps.asked', { n: room?.seats[0].name }), 'pause'); return; }
+    if (dlgKind === 'pause') { closeDialog(); toast(by ? t('ps.refused', { n: by }) : t('ps.off')); }
+  },
+  paused: showPaused,
   again(n) { toast(t('net.again', { n }), 6000); },
 };
 
@@ -959,11 +1006,11 @@ ready = true; translate(); show('home');
 }
 addEventListener('beforeunload', () => net?.unload());
 try {
-  const { createNet } = await import('./net.js'); // games on this screen work without it
+  const { createNet, readPauseFile: read } = await import('./net.js'); readPauseFile = read; // games on this screen work without it
   net = createNet({ on, getNick: () => nick, getArmy: () => army, getLang });
   net.listen(screen === 'home'); renderResume();
   const q = new URLSearchParams(location.search), code = (q.get('room') || q.get('watch') || '').toUpperCase();
-  if (/^[A-Z2-9]{8}$/.test(code)) { if (net.saved()?.code === code) withNick(() => net.reopen()); else enter(code, !q.get('room')); }
+  if (/^[A-Z2-9]{8}$/.test(code)) { if (net.saved()?.code === code) reopen(); else enter(code, !q.get('room')); }
 } catch (e) { console.error(e); $('relay').textContent = t('net.unavailable'); }
 if (window.__TAURI__) import('./update.js').then((u) => onLangChange(u.startUpdates({ version: VERSION, t, el, head, openDialog, closeDialog, toast, store, button: $('updates'), atHome: () => screen === 'home' && !dlg.open }))).catch(console.error); // the desktop app
 if (new URLSearchParams(location.search).has('rules')) showRules();

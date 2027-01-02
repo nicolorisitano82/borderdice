@@ -10,7 +10,7 @@ const PACE = { setup: 140, place: 420, attack: 900, other: 520 };
 export function createTable({ onChange = () => {}, isAway = () => false } = {}) {
   let day = null; // the challenge of the day has its own dice, the same for everybody
   const dice = (what) => (day ? dailyDice(day, s ? s.seq : 'start', what) : undefined);
-  let s = null, timer = null, clock = 0, deadline = 0, turnKey = '', paused = false, closed = false, since = Date.now();
+  let s = null, timer = null, clock = 0, deadline = 0, turnKey = '', paused = false, rest = null, closed = false, since = Date.now();
 
   // time played: not while paused, nor while the computer sleeps
   function count() { const n = Date.now(); if (s && !paused && s.phase !== 'over') s.played = (s.played || 0) + Math.min(90000, n - since); since = n; }
@@ -63,15 +63,20 @@ export function createTable({ onChange = () => {}, isAway = () => false } = {}) 
     get state() { return s; },
     get paused() { return paused; },
     // ms left to the player whose turn it is, or null without a clock
-    left: () => (deadline ? Math.max(0, deadline - Date.now()) : null),
-    start(cfg, players) { day = cfg.daily || null; s = null; s = newGame({ ...cfg, players }, dice()); since = Date.now(); clock = cfg.clock || 0; paused = false; turnKey = ''; changed([{ k: 'start' }]); },
+    left: () => (rest != null ? rest : deadline ? Math.max(0, deadline - Date.now()) : null),
+    start(cfg, players) { day = cfg.daily || null; s = null; s = newGame({ ...cfg, players }, dice()); since = Date.now(); clock = cfg.clock || 0; paused = false; rest = null; turnKey = ''; changed([{ k: 'start' }]); },
     restore(state, cfg = {}) { day = cfg.daily || null; s = state; since = Date.now(); clock = cfg.clock || 0; turnKey = ''; changed([]); },
     act(seat, a) { count(); const ev = apply(s, seat, a, dice()); changed(ev); return ev; },
     view: (seat) => viewFor(s, seat),
     // a player gives up: the computer takes their place, so the others can go on
     replaceByComputer(seat) { const p = s?.players[seat]; if (!p || p.kind !== 'human') return; p.kind = 'computer'; p.level = 3; p.gaveUp = true; changed([{ k: 'gaveUp', p: seat }]); },
     rename(seat, name) { if (s?.players[seat]) s.players[seat].name = name; },
-    pause(on) { count(); paused = on; changed([]); },
+    pause(on) { // the turn clock waits too
+      count();
+      if (on && !paused && deadline) rest = Math.max(0, deadline - Date.now());
+      if (!on && rest != null) { deadline = Date.now() + rest; rest = null; }
+      paused = on; changed([]);
+    },
     wake: schedule,
     close() { closed = true; clearTimeout(timer); clearTimeout(thinking); clearInterval(ticker); },
   };
