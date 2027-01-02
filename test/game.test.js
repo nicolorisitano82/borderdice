@@ -328,6 +328,17 @@ for (const ending of ['round', 'dice']) for (let k = 0; k < 6; k++) {
   assert.ok(['battle', 'stand', 'truce', 'out'].every((k) => kinds.has(k)), [...kinds].join());
 }
 
+// --- the strongest level plays better than the middle one: one against three, where chance would give 15 wins ---
+{
+  let won = 0;
+  for (let g = 0; g < 60; g++) {
+    const rng = seededRandom('strong' + g), me = g % 4, s = newGame({ seed: 'S' + g, size: 42, missions: g % 2 > 0, autoSetup: true, players: Array.from({ length: 4 }, (_, i) => ({ name: 'C' + i, kind: 'computer', level: i === me ? 5 : 3 })) }, rng);
+    let n = 0; while (s.phase !== 'over' && n++ < 60000) apply(s, s.turn, chooseAction(viewFor(s, s.turn), s.turn, rng), rng);
+    assert.equal(s.phase, 'over'); if (s.winner === me) won++;
+  }
+  assert.ok(won >= 21, `level 5 won ${won} of 60`);
+}
+
 // --- special forces ---
 {
   const arms = await import('../public/arms.js'), { seasOf } = await import('../public/seas.js'), { generateMap, WORLD_KEYS } = await import('../public/map.js');

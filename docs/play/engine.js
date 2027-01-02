@@ -542,7 +542,7 @@ export function viewFor(s, seat) {
 // --- odds ---------------------------------------------------------------------------------------------
 // chance that `a` attacking armies (one more stays behind) take a territory held by `d`
 const LOSS = {};
-function losses(a, d, tank) { // probabilities of the attacker losing 0, 1, ... armies in one roll
+export function losses(a, d, tank) { // probabilities of the attacker losing 0, 1, ... armies in one roll
   const id = a * 10 + d + (tank ? 100 : 0);
   if (LOSS[id]) return LOSS[id];
   const out = new Array(Math.min(a, d) + 1).fill(0), total = 6 ** (a + d), v = new Array(a + d);

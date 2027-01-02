@@ -3,6 +3,7 @@
 import { mapOf, setsIn, winChance, countOf, holdsContinent, activeMission, isSafe, pointsIn, pointsOf, closingTotal, roomFor, canBuild, barred, allied, truceOf, truceBar, canBreak, HAND_LIMIT } from './engine.js';
 import { hasTank, placesFor, isNaval, KINDS } from './arms.js';
 import { buying, fighting } from './ai-arms.js';
+import { strategist } from './ai-plan.js';
 
 export const LEVELS = [1, 2, 3, 4, 5];
 export const STYLES = ['balanced', 'aggressive', 'cautious'];
@@ -41,7 +42,7 @@ function plan(v, seat) {
 
 export function chooseAction(v, seat, rng = Math.random) {
   const P = plan(v, seat), { map, level, style, value, foes } = P;
-  const noise = () => (rng() - 0.5) * NOISE[level];
+  const noise = () => (rng() - 0.5) * NOISE[level], S = level >= 4 && v.phase !== 'setup' ? strategist(v, seat, rng) : null; // the best two levels plan ahead
   const mine = map.territories.map((t) => t.id).filter((t) => v.owner[t] === seat);
   const top = (list, score) => { let b = null, bs = -Infinity; for (const x of list) { const s = score(x); if (s > bs) { bs = s; b = x; } } return [b, bs]; };
   // the best target next to a territory, were it to hold `n` armies
@@ -49,6 +50,7 @@ export function chooseAction(v, seat, rng = Math.random) {
   const threat = (t) => foes(t).reduce((n, o) => n + (v.armies[o] - 1) * (allied(v, seat, v.owner[o]) ? 0.25 : 1), 0) / (v.armies[t] + 1);
 
   if (v.pending) {
+    if (S) return { type: 'occupy', n: S.enter(v.pending) };
     const { from, to, min, max } = v.pending, back = foes(from), ahead = foes(to);
     if (!back.length) return { type: 'occupy', n: max };
     if (!ahead.length) return { type: 'occupy', n: min };
@@ -73,7 +75,7 @@ export function chooseAction(v, seat, rng = Math.random) {
       }
     }
     const border = mine.filter((t) => foes(t).length), home = v.capitals?.[seat];
-    const score = (b) => {
+    const score = S ? (b) => S.reinforced(b, Math.min(v.pool, Math.max(1, roomFor(v, b)))) : (b) => {
       const c = map.continents[map.territories[b].continent];
       const attack = chance(b, v.armies[b] + v.pool).s;
       const defend = threat(b) * (holdsContinent(v, seat, c) ? 2.5 : 0.5) * (style === 'cautious' ? 1.5 : 1);
@@ -88,6 +90,10 @@ export function chooseAction(v, seat, rng = Math.random) {
       const [b] = top(list, score);
       return { type: 'place', t: b, n: roomFor(v, b) };
     }
+    if (S && P.mission?.k === 'land2') { // two armies everywhere, when that is all it takes to win
+      const alone = mine.filter((t) => v.armies[t] === 1);
+      if (alone.length && mine.length - alone.length + Math.min(alone.length, v.pool) >= P.mission.n) return { type: 'place', t: alone[0], n: 1 };
+    }
     const [t] = top(border.length ? border : mine, score);
     return { type: 'place', t, n: v.phase === 'setup' ? Math.min(v.pool, level >= 3 ? 3 : 1) : level >= 3 && v.pool > 8 ? Math.ceil(v.pool * 0.6) : level >= 2 ? v.pool : Math.min(v.pool, 2) };
   }
@@ -96,6 +102,7 @@ export function chooseAction(v, seat, rng = Math.random) {
     // ahead on points and about to roll to close the game: a third conquest would take the roll away
     if (level >= 4 && v.taken === 2 && closingTotal(v, seat) && v.players.every((p, i) => i === seat || p.kind === 'neutral' || pointsOf(v, i) < pointsOf(v, seat))) return { type: 'endAttack' };
     const extra = fighting(v, seat, P, COURAGE[style] - Math.min(0.12, v.round / 400), rng); if (extra) return extra;
+    if (S) { const a = S.attack(); return a ? { type: 'attack', from: a.from, to: a.to, all: true } : { type: 'endAttack' }; }
     let best = { s: 0 };
     for (const from of mine) {
       if (v.armies[from] < 2) continue;
@@ -116,6 +123,7 @@ export function chooseAction(v, seat, rng = Math.random) {
   }
 
   // one move: the largest army with nothing to do, a step towards the nearest border that needs it
+  const shift = S?.shift(); if (shift) return { type: 'fortify', from: shift.from, to: shift.to, n: shift.n };
   const dist = new Map(), q = mine.filter((t) => foes(t).length);
   q.forEach((t) => dist.set(t, 0));
   for (let h = 0; h < q.length; h++) for (const o of map.territories[q[h]].adj) if (v.owner[o] === seat && !dist.has(o)) { dist.set(o, dist.get(q[h]) + 1); q.push(o); }

@@ -63,6 +63,7 @@ npm run desktop # the desktop app for this computer: needs Rust
 | `public/net.js`, `public/lobby.js`, `public/chat.js` | rooms, list of public rooms, chat |
 | `public/daily.js` | the challenge of the day |
 | `public/story.js`, `public/print.js` | the story of a finished war, and its newspaper and armistice |
+| `public/ai-plan.js` | how the two strongest levels plan whole campaigns |
 | `public/arms.js`, `public/ai-arms.js`, `public/seas.js` | special forces: their rules, how the computer uses them, the sea split into zones |
 | `public/update.js`, `src-tauri/src/update.rs` | updates of the desktop app |
 | `public/armies.js`, `public/music.js` | armies and their symbols, music |
