@@ -10,6 +10,7 @@ import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, hol
 import { createBoard, PLAYER_COLORS, PLAYER_MARKS } from './board.js';
 import { drawMini, CONTINENT_COLORS } from './mini.js';
 import { STYLES } from './styles.js';
+import { installButton } from './install.js';
 import { createTable } from './table.js';
 import { ARMY_KEYS, isArmy, svgOf, LAUREL } from './armies.js';
 import { createMusic } from './music.js';
@@ -117,7 +118,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.18.0';
+const VERSION = '1.19.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -363,6 +364,7 @@ function shareGame() {
   else list();
 }
 $('shareGame').onclick = shareGame;
+installButton($('install'), { t, el, head, openDialog, closeDialog, toast });
 const copyMap = (seed, size) => navigator.clipboard?.writeText(`${pageUrl()}?${new URLSearchParams({ seed, size })}`).then(() => toast(t('seed.copied')), () => {});
 const seedLine = (v) => el('p.seedline', {}, el('span', {}, mapText(v.seed, v.size)), el('button', { type: 'button', onclick: () => copyMap(v.seed, v.size) }, t('wait.copy')));
 function renderWait() {

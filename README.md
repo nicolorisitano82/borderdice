@@ -30,7 +30,7 @@
 - **Paused games**: the host asks, everybody accepts, and each player gets a file with the same SHA-256 hash. The host's file holds the game, encrypted, and opens only together with another player's file; each seat opens only with its own. Go on after weeks or months, on any device. New players cannot join a resumed game, only watch.
 - **Missing players**: when creating a room, choose whether the computer plays for them until they return, or the game waits for them. In a room that waits, a paused game resumes only when everybody is back.
 - **Nicknames** of 2 to 24 characters, kept on your device. Rooms can have a nickname too, and you can use a different one in each room.
-- **Installable** (PWA) and playable offline against the computer. English, with an Italian translation; keyboard play, high contrast.
+- **Installable** (PWA; on phones and tablets there is a button on the home page) and playable offline against the computer. English, with an Italian translation; keyboard play, high contrast.
 
 The player who opens a room is the host: their page rolls the dice and sends each player only what they may see. The host could therefore cheat by changing the code: play with people you trust.
 
@@ -110,7 +110,7 @@ Borderdice is an independent project, not affiliated with the publishers of any 
 - **Partite in pausa**: chi ospita la chiede, tutti accettano e ognuno riceve un file con lo stesso hash SHA-256. Il file di chi ospita contiene la partita cifrata e si apre solo insieme a quello di un altro giocatore; ogni posto si riapre solo con il proprio file. Si riprende anche dopo mesi, su qualsiasi dispositivo. Nella partita ripresa non entrano nuovi giocatori, solo spettatori.
 - **Giocatori che mancano**: quando crei la stanza scegli se il computer gioca per loro finché non tornano, oppure se la partita li aspetta. In una stanza che aspetta, dopo una pausa si riprende solo quando ci sono tutti.
 - **Nickname** da 2 a 24 caratteri, salvato sul dispositivo. Anche la stanza può avere un soprannome, e in ogni stanza puoi usare un nickname diverso.
-- **Installabile** e giocabile anche offline contro il computer. In inglese, con traduzione italiana.
+- **Installabile** (su telefono e tablet c'è un pulsante nella pagina iniziale) e giocabile anche offline contro il computer. In inglese, con traduzione italiana.
 - **App per computer**: [macOS](https://github.com/nicolorisitano82/borderdice/releases/latest/download/Borderdice-mac.dmg) (13.3 o successivo) e [Windows](https://github.com/nicolorisitano82/borderdice/releases/latest/download/Borderdice-windows-setup.exe) (10 o 11). Gioca anche con chi usa il browser. Non è firmata con un certificato a pagamento, quindi la prima volta il sistema avvisa. Se ti fidi: su Mac prova ad aprirla, poi Impostazioni di Sistema, Privacy e sicurezza, Apri comunque; su Windows, Ulteriori informazioni, poi Esegui comunque. Una volta al giorno chiede a GitHub se c'è una versione nuova (si può disattivare): la scarica se vuoi, la controlla, la apre e si chiude. L'installazione la completi tu.
 
 Chi apre la stanza ospita la partita: la sua pagina lancia i dadi. Modificando il codice potrebbe barare, quindi gioca con persone di cui ti fidi.

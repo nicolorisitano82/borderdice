@@ -184,3 +184,4 @@ select { appearance: none; -webkit-appearance: none; background-image: url("data
 /* paused games */
 .resume .paused { flex-wrap: wrap; align-items: center; } .resume .paused span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .votes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .hash { overflow-wrap: anywhere; font-size: 12px; }
+.steplist { list-style: decimal; margin: 0; padding-left: 22px; display: grid; gap: 8px; }
