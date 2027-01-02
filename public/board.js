@@ -15,6 +15,12 @@ export const UNIT_ICONS = {
   ship: 'M2 15h20l-3 6H5zM7 10h9v4H7zM10 5h3v4h-3z',
   sub: 'M5 12h4V7h5v5h3c3 0 5 2 5 3.500S20 19 17 19H6c-2 0-3-1-3.500-2L1 18v-5l1.500 1C3 13 4 12 5 12z',
 };
+// the fleets on the map, 180 x 116: a warship, and a submarine with the water over its belly
+const SHAPES = {
+  ship: 'M4 76H176L158 106Q156 110 150 110H32Q25 110 21 104ZM20 74V61L2 55V49L22 53H42V74ZM50 74V52H70V34H86V8H94V34H112V52H132V74ZM138 74V53H156L178 47V53L160 61V74Z',
+  sub: 'M20 82L3 62V104L22 92Q32 108 52 108H138Q170 106 177 84Q172 62 140 60H116V36H92V10H76V18H84V36H72V60H52Q28 60 20 82Z',
+};
+const FLEET = { wide: 2.3, least: 46 }; // world units across, and never less than these pixels
 const WIDTH = 26;      // world units across the map
 const UP = 0.34;       // height of the land
 
@@ -108,6 +114,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     for (const f of fleets.list) f.removeFromParent();
     seas = next; fleets = { id: '', list: [] }; tinted = '';
     if (!seas || !map) return;
+    berths = findBerths();
     const c = document.createElement('canvas'), k = 4; c.width = map.W * k; c.height = map.H * k;
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     water = new THREE.Mesh(new THREE.PlaneGeometry(map.W * unit, map.H * unit), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
@@ -142,20 +149,60 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     return lines;
   }
   const hulls = new Map();
-  function hull(color, n, m, state) { // a fleet: ships above, submarines below
-    const id = `${color}/${n}/${m}/${state}`; if (hulls.has(id)) return hulls.get(id);
-    const c = document.createElement('canvas'); c.width = 128; c.height = 128; const g = c.getContext('2d'), rows = [['ship', n], ['sub', m]].filter((r) => r[1]), ink = ['white', 'yellow'].includes(color) ? '#10252b' : '#fff';
-    const h = rows.length * 46 + 14, y0 = 64 - h / 2; g.beginPath(); g.roundRect(8, y0, 112, h, 18); g.fillStyle = PLAYER_COLORS[color]; g.fill(); g.lineWidth = 7; g.strokeStyle = state ? '#ffffff' : 'rgba(8,24,30,.85)'; g.stroke();
-    rows.forEach(([kind, k], i) => { const y = y0 + 7 + i * 46; g.save(); g.translate(16, y); g.scale(2, 2); g.fillStyle = ink; g.fill(new Path2D(UNIT_ICONS[kind])); g.restore(); g.fillStyle = ink; g.font = '800 42px "Avenir Next", "Helvetica Neue", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(k), 92, y + 25); });
+  function hull(color, n, m, on) { // a fleet in the color of its player: ships above, submarines below, each with its number
+    const id = `${color}/${n}/${m}/${on}`; if (hulls.has(id)) return hulls.get(id);
+    const rows = [['ship', n], ['sub', m]].filter((r) => r[1]), c = document.createElement('canvas'); c.width = 256; c.height = 128 * rows.length;
+    const g = c.getContext('2d'), pale = ['white', 'yellow'].includes(color); g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    rows.forEach(([kind, k], i) => {
+      const shape = new Path2D(SHAPES[kind]); g.save(); g.translate(10, i * 128 + 6);
+      g.lineWidth = on ? 20 : 15; g.strokeStyle = on ? '#ffd45e' : '#ffffff'; g.stroke(shape);
+      g.lineWidth = 7; g.strokeStyle = '#0b1c22'; g.stroke(shape); g.fillStyle = PLAYER_COLORS[color]; g.fill(shape);
+      g.clip(shape); g.fillStyle = pale ? 'rgba(11,28,34,.3)' : 'rgba(0,0,0,.28)'; if (kind === 'ship') g.fillRect(0, 92, 180, 24);
+      else { g.beginPath(); g.moveTo(0, 120); g.lineTo(0, 86); for (let x = 0; x < 180; x += 30) g.quadraticCurveTo(x + 15, x % 60 ? 78 : 94, x + 30, 86); g.lineTo(180, 120); g.fill(); }
+      g.restore();
+      if (!k || k < 0) return;
+      g.beginPath(); g.arc(204, i * 128 + 66, 44, 0, 7); g.fillStyle = '#0b1c22'; g.fill(); g.lineWidth = 6; g.strokeStyle = on ? '#ffd45e' : '#ffffff'; g.stroke();
+      g.fillStyle = '#ffffff'; g.font = '800 72px "Avenir Next", "Helvetica Neue", sans-serif'; g.fillText(String(k), 204, i * 128 + 70);
+    });
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }); hulls.set(id, mat); return mat;
   }
-  const sizeAt = (z) => Math.max(0.95, Math.min(1.35, z.room * unit * 1.5));
+  // where the fleets of each zone stand: on its water, away from the armies on the coast and from each other
+  let berths = [];
+  function findBerths() {
+    const { W, H } = map, cells = seas.zones.map(() => []), out = [], lands = tokens.filter(Boolean);
+    for (let i = 0; i < W * H; i++) if (seas.owner[i] >= 0) cells[seas.owner[i]].push(i);
+    for (const Z of [...seas.zones].sort((a, b) => cells[a.id].length - cells[b.id].length)) { // small seas choose first
+      let best = { n: -1e9, x: px(Z.x), z: pz(Z.y), free: 0 };
+      for (const i of cells[Z.id]) {
+        const cx = (i % W) + 0.5, cy = Math.floor(i / W) + 0.5, x = px(cx), z = pz(cy);
+        let free = 2.6, apart = 3.4;
+        for (const o of lands) free = Math.min(free, Math.hypot(o.x - x, o.z - z));
+        for (const o of out) if (o) apart = Math.min(apart, Math.hypot(o.x - x, (o.z - z) * 1.15));
+        const rim = Math.min(cx, W - cx, cy, H - cy) * unit, n = free + apart * 0.8 + Math.min(1.5, rim) * 0.9 + Math.min(1, map.sea[i] * unit) * 0.5 - Math.hypot(px(Z.x) - x, pz(Z.y) - z) * 0.04;
+        if (n > best.n) best = { n, x, z, free };
+      }
+      out[Z.id] = best;
+    }
+    for (const a of out) a.free = Math.min(a.free, ...out.filter((b) => b !== a).map((b) => Math.hypot(a.x - b.x, (a.z - b.z) * 1.15) / 2 + 0.55)); // and no wider than half the way to the next
+    return out;
+  }
   function showFleets(v, ui) {
-    const list = seas && v?.arms ? seas.zones.flatMap((z) => { const here = (v.arms.sea[z.id] || []).map((f, p) => [p, ...f]).filter(([, a, b]) => a || b); return here.map(([p, a, b], i) => [z.id, v.players[p].color, a, b, i - (here.length - 1) / 2, ui.zone === z.id]); }) : [], id = list.join('/');
+    const list = seas && v?.arms ? seas.zones.flatMap((z) => { const here = (v.arms.sea[z.id] || []).map((f, p) => [p, ...f]).filter(([, a, b]) => a || b); return here.map(([p, a, b], i) => [z.id, v.players[p].color, a, b, i, here.length, ui.zone === z.id]); }) : [], id = list.join('/');
     if (fleets.id === id) return;
     for (const f of fleets.list) f.removeFromParent();
-    fleets = { id, list: list.map(([z, color, a, b, at, on]) => { const Z = seas.zones[z], m = new THREE.Sprite(hull(color, a, b, on)), s = sizeAt(Z); m.scale.setScalar(s); m.position.set(px(Z.x) + at * s * 0.9, 0.3, pz(Z.y)); m.renderOrder = 5; root.add(m); return m; }) };
+    fleets = { id, list: list.map(([z, color, a, b, i, of, on]) => { const m = new THREE.Sprite(hull(color, a, b, on)); m.userData = { z, i, of, rows: (a ? 1 : 0) + (b ? 1 : 0) }; m.renderOrder = 5; root.add(m); return m; }) };
+    dirty = true;
+  }
+  // their size follows the zoom: on a small screen they never get too small to read
+  function sizeFleets() {
+    const tall = renderer.domElement.clientHeight; if (!tall) return;
+    for (const m of fleets.list) {
+      const { z, i, of, rows } = m.userData, b = berths[z], far = camera.position.distanceTo(new THREE.Vector3(b.x, 0.3, b.z)), pixel = (2 * far * Math.tan((camera.fov * Math.PI) / 360)) / tall;
+      const room = Math.max(FLEET.wide, (b.free - 0.55) * 2), s = Math.max(FLEET.wide, Math.min(FLEET.wide * 1.7, FLEET.least * pixel, room)) * (of > 1 ? 0.8 : 1), lines = Math.ceil(of / 2), line = Math.floor(i / 2), here = line === lines - 1 && of % 2 ? 1 : 2;
+      const w = (map.W * unit - s * Math.min(2, of)) / 2, h = (map.H * unit - s * lines) / 2, x = Math.max(-w, Math.min(w, b.x)), y = Math.max(-h, Math.min(h, b.z)); // all inside the table
+      m.scale.set(s, (s * rows) / 2, 1); m.position.set(x + (here === 2 ? (i % 2) - 0.5 : 0) * s * 1.02, 0.3, y + (line - (lines - 1) / 2) * s * 1.1);
+    }
   }
 
   function printed(m, names, words) { // the sea of the other looks: drawn with lines, as on paper
@@ -418,7 +465,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     });
   }
   // an aircraft flies over its target and back; a fleet sails to the next zone; something blows up at sea
-  const spot = (o) => (o.z != null ? { x: px(seas.zones[o.z].x), z: pz(seas.zones[o.z].y) } : tokens[o.t]);
+  const spot = (o) => (o.z != null ? berths[o.z] : tokens[o.t]);
   function unitSprite(kind, size) { const m = new THREE.Sprite(sign(kind)); m.scale.setScalar(size); m.renderOrder = 8; fx.add(m); return m; }
   function fly(from, to, n, down) {
     if (still() || (to.z != null && !seas)) return update(last, lastUi);
@@ -435,7 +482,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     animate(620, (k) => { mesh.visible = true; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283, r = 0.5 + (i % 3) * 0.35; o.position.set(p.x + Math.cos(a) * r * k, 0.3 + (1 + (i % 4)) * k * (1 - k), p.z + Math.sin(a) * r * k); o.scale.setScalar(1.5 * (1 - k) + 0.001); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); } mesh.instanceMatrix.needsUpdate = true; }, () => { mesh.removeFromParent(); mesh.material.dispose(); mesh.dispose(); }, delay);
   }
   function tell(p, text, color = '#ffb3a8') { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: word(text, color), depthTest: false, transparent: true })); s.renderOrder = 9; s.scale.set(1.25, 0.75, 1); fx.add(s); animate(950, (k) => { s.position.set(p.x + 0.4, 0.9 + ease(k) * 0.9, p.z - 0.25); s.material.opacity = k < 0.65 ? 1 : (1 - k) / 0.35; }, () => { s.removeFromParent(); s.material.dispose(); }); }
-  function sail(z, y, kind) { if (still() || !seas) return; const a = spot({ z }), b = spot({ z: y }), m = unitSprite(kind, 1); animate(700, (k) => m.position.set(a.x + (b.x - a.x) * ease(k), 0.35 + Math.abs(Math.sin(k * 9)) * 0.06, a.z + (b.z - a.z) * ease(k)), () => m.removeFromParent()); }
+  function sail(z, y, kind, color) { if (still() || !seas) return; const a = spot({ z }), b = spot({ z: y }), m = new THREE.Sprite(hull(color, kind === 'ship' ? -1 : 0, kind === 'sub' ? -1 : 0, false)); m.scale.set(2.4, 1.2, 1); m.renderOrder = 8; fx.add(m); animate(700, (k) => m.position.set(a.x + (b.x - a.x) * ease(k), 0.35 + Math.abs(Math.sin(k * 9)) * 0.06, a.z + (b.z - a.z) * ease(k)), () => m.removeFromParent()); }
   function splash(z, n) { if (still() || !seas) return; const p = spot({ z }); blast(p, 24); blast(p, 16, 180); if (n) tell(p, `−${n}`); }
   function arrow(from, to, color, ms = 800) {
     const a = tokens[from], b = tokens[to];
@@ -460,10 +507,16 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     const x = Math.floor(p.x / unit + map.W / 2), y = Math.floor(p.z / unit + map.H / 2), z = seas.owner[y * map.W + x];
     return z >= 0 ? -2 - z : -1; // the sea zones are -2, -3, ...
   }
-  function pickNear(e) { // a fleet drawn over the coast is still a fleet
-    const r = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3();
-    for (const z of water && last?.arms ? seas.zones : []) { if (!last.arms.sea[z.id]?.some(([a, b]) => a || b)) continue; v.set(px(z.x), 0.3, pz(z.y)).project(camera); if (Math.hypot(r.left + ((v.x + 1) / 2) * r.width - e.clientX, r.top + ((1 - v.y) / 2) * r.height - e.clientY) < 15) return -2 - z.id; }
-    return pick(e);
+  function pickNear(e) { // a fleet drawn over the coast is still a fleet, unless the armies there are closer
+    const r = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3(), t = pick(e);
+    const off = (p) => { v.copy(p).project(camera); return [r.left + ((v.x + 1) / 2) * r.width - e.clientX, r.top + ((1 - v.y) / 2) * r.height - e.clientY]; };
+    for (const m of fleets.list) {
+      const pixel = (2 * camera.position.distanceTo(m.position) * Math.tan((camera.fov * Math.PI) / 360)) / r.height, [x, y] = off(m.position);
+      if (Math.abs(x) > m.scale.x / pixel / 2 || Math.abs(y) > m.scale.y / pixel / 2) continue;
+      if (t >= 0 && tokens[t] && Math.hypot(...off(new THREE.Vector3(tokens[t].x, UP, tokens[t].z))) < Math.hypot(x, y)) continue;
+      return -2 - m.userData.z;
+    }
+    return t;
   }
   let down = null;
   renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, b: e.button }; });
@@ -472,7 +525,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     down = null;
   });
   const setHover = (t, e) => { if (t !== hover) { hover = t; renderer.domElement.style.cursor = t !== -1 ? 'pointer' : 'grab'; update(last, lastUi); } onHover(t, e); };
-  renderer.domElement.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && !e.buttons) setHover(pick(e), e); });
+  renderer.domElement.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && !e.buttons) setHover(pickNear(e), e); });
   renderer.domElement.addEventListener('pointerleave', () => setHover(-1));
   controls.addEventListener('change', () => { dirty = true; });
 
@@ -486,7 +539,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   renderer.setAnimationLoop((now) => {
     controls.update();
     for (const f of [...anims]) { if (!f(now)) anims.delete(f); dirty = true; }
-    if (dirty) { dirty = false; renderer.render(scene, camera); }
+    if (dirty) { dirty = false; sizeFleets(); renderer.render(scene, camera); }
   });
 
   return {
@@ -495,7 +548,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     get busy() { return anims.size + held.size; }, // for tests
     insets(next) { if (JSON.stringify(next) !== JSON.stringify(insets)) { insets = next; refit(); } },
     continents(on) { byContinent = on; update(last, lastUi); },
-    whereSea(z) { const q = new THREE.Vector3(px(seas.zones[z].x), 0, pz(seas.zones[z].y)).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; },
+    whereSea(z) { const q = new THREE.Vector3(berths[z].x, 0.3, berths[z].z).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; },
     // screen position of a territory (tests and labels)
     where(t) { const v = new THREE.Vector3(tokens[t].x, UP, tokens[t].z).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height]; },
   };

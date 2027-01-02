@@ -118,7 +118,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.19.0';
+const VERSION = '1.20.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -455,7 +455,7 @@ function onEvent(e, v) {
   if (e.k === 'buy') { if (e.t != null) board.raise(e.t, color); else board.splash(e.z, 0); }
   if (e.k === 'strike') { board.fly(e.from, e.to != null ? { t: e.to } : { z: e.z }, +e.n || 0, !!e.down); if (e.down) G.log.push({ text: t('log.down', x()) }); if (e.p === v.me || e.q === v.me) toast(G.log.at(-1).text); }
   if (e.k === 'card' && e.p === v.me) { const hand = v.players[v.me].cards, c = hand?.at(-1); if (c != null) toast(t('card.got', { c: t('card.' + symbolOf(c, v.size)) + (c < v.size ? `, ${terr(c)}` : ''), n: hand.length }), 5500); }
-  if (e.k === 'sail') board.sail(e.z, e.y, e.n ? 'ship' : 'sub');
+  if (e.k === 'sail') board.sail(e.z, e.y, e.n ? 'ship' : 'sub', G.view.players[e.p].color);
   if (e.k === 'naval' || e.k === 'ambush') { board.splash(e.z, e.k === 'naval' ? (+e.la || 0) + (+e.ld || 0) : +e.n || 0); toast(G.log.at(-1).text, 4500); }
   if (e.k === 'close') showClosing(e);
   if (e.k === 'time' || e.k === 'tie') toast(G.log.at(-1).text);

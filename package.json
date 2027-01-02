@@ -1,6 +1,6 @@
 {
   "name": "borderdice",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "private": true,
   "description": "World conquest with dice on a new map every game: 2 to 6 players, peer-to-peer online play, computer opponents",
   "license": "MIT",
