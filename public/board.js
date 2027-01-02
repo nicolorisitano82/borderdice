@@ -228,6 +228,9 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   }
 
   // camera above the map, slightly tilted, centred in the part of the screen the panels leave free
+  // the whole map, unless the player has zoomed or moved it: then the view is theirs
+  let framed = null;
+  const refit = () => { const c = renderer.domElement, far = framed && framed.at.length() * 0.02; if (!framed || framed.wide !== c.clientWidth > c.clientHeight || (camera.position.distanceTo(framed.at) < far && controls.target.distanceTo(framed.to) < far)) fit(); else dirty = true; };
   function fit() {
     if (!map) return;
     const w = container.clientWidth || 1, h = container.clientHeight || 1;
@@ -239,6 +242,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     controls.maxDistance = dist * 1.5;
     camera.position.set(dx, dist * 0.94, dz + dist * 0.34);
     controls.update(); dirty = true;
+    framed = { at: camera.position.clone(), to: controls.target.clone(), wide: w > h };
   }
 
   // v: { owner, armies, players } (or null: the map alone); ui: { from, to, targets, mine, dim }
@@ -441,7 +445,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
     if (!w || !h) return;
-    camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); fit();
+    camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); refit();
   }
   new ResizeObserver(resize).observe(container);
   resize();
@@ -455,7 +459,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     setMap, zones, fly, sail, splash, update, place, raise, move, battle, fit,
     lively(on) { lively = on; },
     get busy() { return anims.size + held.size; }, // for tests
-    insets(next) { if (JSON.stringify(next) !== JSON.stringify(insets)) { insets = next; fit(); } },
+    insets(next) { if (JSON.stringify(next) !== JSON.stringify(insets)) { insets = next; refit(); } },
     continents(on) { byContinent = on; update(last, lastUi); },
     whereSea(z) { const q = new THREE.Vector3(px(seas.zones[z].x), 0, pz(seas.zones[z].y)).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; },
     // screen position of a territory (tests and labels)
