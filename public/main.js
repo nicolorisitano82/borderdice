@@ -9,6 +9,7 @@ import { seasOf } from './seas.js';
 import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, holdsContinent, missionProgress, activeMission, COLORS, HAND_LIMIT, LIMITS, ROUNDS, pointsIn, pointsOf, isSafe, closingTotal, mapOf, eventsFor, canBuild, roomFor, CENTRE_COST, barred, allied, truceOf, truceBar, canBreak, breakCost, TRUCE_ROUNDS, SHAME_ROUNDS } from './engine.js';
 import { createBoard, PLAYER_COLORS, PLAYER_MARKS } from './board.js';
 import { drawMini, CONTINENT_COLORS } from './mini.js';
+import { STYLES } from './styles.js';
 import { createTable } from './table.js';
 import { ARMY_KEYS, isArmy, svgOf, LAUREL } from './armies.js';
 import { createMusic } from './music.js';
@@ -116,7 +117,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.15.0';
+const VERSION = '1.16.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -154,18 +155,22 @@ const extrasText = (c) => ['fog', 'blocked', 'centres', 'special', 'truces'].fil
 // "45 min" or "10 rounds" and how it ends, for a room with a set length
 const lengthText = (c) => (c.limit || c.rounds ? [c.limit ? t('new.min', { n: c.limit }) : t('day.rounds', { n: c.rounds }), t(c.ending === 'dice' ? 'new.endDice' : 'new.endRound')] : []);
 const FORM_KEY = 'borderdice.form';
-const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, special: false, truces: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
-form.seed = newSeed(); if (!worldOf(form.world)) form.world = '';
+const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, special: false, truces: false, style: 'classic', title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
+form.seed = newSeed(); if (!worldOf(form.world)) form.world = ''; if (!STYLES.includes(form.style)) form.style = 'classic';
 const formSeed = () => form.world || form.seed;
-function drawPreview() { if (screen === 'home' && $('preview').clientWidth) drawMini($('preview'), generateMap(formSeed(), form.size, form.blocked)); }
+function drawPreview() { if (screen === 'home' && $('preview').clientWidth) drawMini($('preview'), generateMap(formSeed(), form.size, form.blocked), form.style); }
+// the map in a style: each player picks their own before the game, and it stays until the end
+const dressed = (map, style) => board.setMap(map, { style, names: style === 'classic' ? [] : seasOf(map).zones.map((z) => ({ text: placeName(z), x: z.x, y: z.y, room: z.room })), words: { secret: t('style.secret') } });
+const NET_STYLE = 'borderdice.netstyle';
 let previewTimer, behindTimer;
-function mapBehind() { if (screen === 'home') { board.setMap(generateMap(formSeed(), form.size, form.blocked)); board.zones(null); board.update(null); } } // the chosen map is also the background
+function mapBehind() { if (screen === 'home') { dressed(generateMap(formSeed(), form.size, form.blocked), form.style); board.zones(null); board.update(null); } } // the chosen map is also the background
 function renderForm() {
   document.body.dataset.where = form.where;
   form.size = clampSize(form.size, form.players);
   document.body.dataset.map = form.world ? 'real' : 'random';
   $('world').replaceChildren(el('option', { value: '' }, t('new.random')), el('optgroup', { label: t('new.real') }, WORLD_KEYS.map((k) => el('option', { value: '@' + k }, sizeText('@' + k, worldOf('@' + k).names.length)))));
   $('world').value = form.world;
+  renderStyles();
   if (document.activeElement !== $('seed')) $('seed').value = form.seed; // not under the fingers of who is typing
   $('size').min = minSize(form.players); $('size').max = SIZE_MAX; $('size').value = form.size;
   $('sizeOut').textContent = t('new.sizeOf', { t: form.size, c: continentCount(form.size) });
@@ -195,11 +200,14 @@ function renderForm() {
   clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 60);
   clearTimeout(behindTimer); behindTimer = setTimeout(mapBehind, 450);
 }
+function renderStyles() { for (const s of document.querySelectorAll('.styles')) { s.replaceChildren(...STYLES.map((k) => el('option', { value: k }, t('style.' + k)))); s.value = form.style; } }
 function setForm(p) { Object.assign(form, p); const { seed, ...keep } = form; store.set(FORM_KEY, keep); renderForm(); }
 $('size').oninput = (e) => setForm({ size: +e.target.value });
 $('reroll').onclick = () => setForm({ seed: newSeed() });
 $('seed').maxLength = SEED_MAX;
 $('seed').oninput = (e) => { const seed = cleanSeed(e.target.value); if (seed && !e.isComposing) setForm(worldOf(seed) ? { world: seed } : { seed }); };
+$('style').onchange = (e) => setForm({ style: e.target.value });
+$('waitStyle').onchange = (e) => { setForm({ style: e.target.value }); if (room) renderWait(); };
 $('world').onchange = (e) => setForm({ world: e.target.value });
 $('seed').onchange = (e) => { if (form.world) return; const seed = cleanSeed(e.target.value) || newSeed(); setForm({ seed }); e.target.value = seed; }; // left empty: a random one
 $('seed').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
@@ -320,7 +328,7 @@ const copyMap = (seed, size) => navigator.clipboard?.writeText(`${pageUrl()}?${n
 const seedLine = (v) => el('p.seedline', {}, el('span', {}, mapText(v.seed, v.size)), el('button', { type: 'button', onclick: () => copyMap(v.seed, v.size) }, t('wait.copy')));
 function renderWait() {
   const host = net.role === 'host';
-  for (const id of ['waitBody', 'invite']) $(id).hidden = !room;
+  for (const id of ['waitBody', 'waitStyleField', 'invite']) $(id).hidden = !room;
   $('waitStart').hidden = !host;
   if (!room) { $('waitNote').textContent = ''; $('waitStatus').textContent = t('wait.connecting'); return; }
   const c = room.cfg;
@@ -330,7 +338,7 @@ function renderWait() {
   $('waitInfo').textContent = [sizeText(c.seed, c.size), goalText(c), ...extrasText(c), ...lengthText(c), c.clock ? t('rooms.secs', { n: c.clock }) : t('rooms.noClock')].join(' · ');
   $('waitSeed').textContent = worldOf(c.seed) ? '' : mapText(c.seed, c.size);
   $('waitReroll').hidden = !host || !!worldOf(c.seed);
-  drawMini($('waitMap'), generateMap(c.seed, c.size, c.blocked));
+  drawMini($('waitMap'), generateMap(c.seed, c.size, c.blocked), form.style);
   $('waitSeats').replaceChildren(...Array.from({ length: c.max }, (_, i) => {
     const s = room.seats[i];
     if (!s) return el('li.seat.free', {}, t(c.fill ? 'wait.fill' : 'wait.free'));
@@ -369,7 +377,7 @@ function receive(view, ev = [], left = null) {
   const before = G.view, map = mapOf(view);
   const mine = (v) => v && v.me != null && v.turn === v.me && v.phase !== 'over';
   G.view = view; G.deadline = left == null ? 0 : Date.now() + left; G.end = view.limit ? Date.now() + Math.max(0, view.limit * 60000 - (view.played || 0)) : 0; sent = false; clearTimeout(sentTimer);
-  if (G.map !== map) { G.map = map; board.setMap(map); }
+  if (G.map !== map) { G.map = map; dressed(map, G.style); }
   board.zones(view.arms ? seasOf(map) : null);
   if (view.phase !== 'reinforce' || view.turn !== view.me) building = buying = false;
   if (typeof buying === 'string' && !arms.placesFor(view, view.me, buying).length) buying = false;
@@ -831,7 +839,7 @@ let table = null, holder = null; // holder: the person holding the device, when 
 function openLocal(cfg) {
   table?.close(); endReplay(); begin('local', (a) => { const seat = table.state.turn; try { table.act(seat, a); } catch (e) { sent = false; toast(t(e.message)); } });
   G.deal = (a) => { const seat = G.view.me; if (seat != null) try { table.act(seat, a); } catch (e) { toast(t(e.message)); } };
-  G.cfg = cfg; room = null; holder = null;
+  G.cfg = cfg; G.style = cfg.style || 'classic'; room = null; holder = null;
   const t0 = table = createTable({ onChange: (ev) => {
     if (table !== t0) return;
     const s = t0.state, people = s.players.flatMap((p, i) => (p.kind === 'human' ? [i] : []));
@@ -892,7 +900,7 @@ function showDaily() {
       v.frames?.length > 1 && el('button', { type: 'button', onclick: startReplay }, t('over.replay')), v.phase === 'over' && v.frames?.length > 1 && el('button', { type: 'button', onclick: () => showPrint() }, t('pr.title')), el('button', { type: 'button', onclick: closeDialog }, t('over.map')), el('button', { type: 'button', onclick: leaveGame }, t('over.home'))),
     statsTable(v)], { wide: true });
 }
-function startLocal(cfg, players) { openLocal({ ...cfg, players }); table.start(cfg, players); }
+function startLocal(cfg, players) { cfg = { ...cfg, style: form.style }; openLocal({ ...cfg, players }); table.start(cfg, players); }
 function resumeLocal() { const sv = store.get(LOCAL_KEY); if (!sv?.state) return; try { openLocal(sv.cfg); table.restore(sv.state, sv.cfg); } catch (e) { console.error(e); store.set(LOCAL_KEY, null); leaveGame(); } }
 
 // --- notifications: only while the page is in the background --------------------------------------------------------------
@@ -923,7 +931,7 @@ const on = {
     if (!r.started) { if (screen !== 'wait') show('wait'); renderWait(); } else if (G?.view) render();
   },
   game(view, ev, left) {
-    if (!G || G.mode !== 'net' || ev.some((e) => e.k === 'start')) { endReplay(); begin('net', (a) => net.act(a)); G.deal = (a) => net.act(a); if (ev.length) notify(t('n.start'), 'start'); }
+    if (!G || G.mode !== 'net' || ev.some((e) => e.k === 'start')) { endReplay(); begin('net', (a) => net.act(a)); const kept = store.get(NET_STYLE); G.style = !ev.some((e) => e.k === 'start') && kept?.code === net.code && STYLES.includes(kept.style) ? kept.style : form.style; store.set(NET_STYLE, { code: net.code, style: G.style }); G.deal = (a) => net.act(a); if (ev.length) notify(t('n.start'), 'start'); }
     receive(view, ev, left);
     if (view.phase === 'over' && ev.length) notify(t('n.over'), 'over');
   },

@@ -15,6 +15,7 @@
 - **A map for every game**, generated in your browser: from 18 to 90 territories, in continents joined by borders and sea routes.
 - **Real maps**: Europe, Asia, Africa, North America, South America and Oceania, drawn from [Natural Earth](https://www.naturalearthdata.com/) (public domain) and simplified for play (`?seed=@europe`).
 - **Map seeds**: any text up to 12 characters, such as `20270101`. The same seed and the same size always give the same map. Share it as a link (`?seed=20270101&size=42`).
+- **Six map styles**: classic, antique map, war room, night radar, school atlas and wooden table. Choose yours before the game: online, everybody sees their own.
 - **Classic rules**: reinforcements, continent bonuses, up to three dice each, territory cards and sets, secret missions or total conquest. With two players a neutral army joins in. Nobody starts with more than half of a continent, or can be eliminated before the end of the fourth round.
 - **Games of a set length** (8 to 20 rounds, or 15 to 120 minutes): at the end, points decide. Either the round is completed, or the game goes on until a low roll of two dice closes it, as in tournaments.
 - **Optional rules**, in any mix: capture the capitals instead of secret missions, fog of war, impassable lands, production centres, special forces (tanks, aircraft, and ships and submarines in the sea zones), truces between players (which can be broken, at a price). The [complete rules](https://nicolorisitano82.github.io/borderdice/rules/) are online.
@@ -67,6 +68,7 @@ npm run desktop # the desktop app for this computer: needs Rust
 | `public/arms.js`, `public/ai-arms.js`, `public/seas.js` | special forces: their rules, how the computer uses them, the sea split into zones |
 | `public/update.js`, `src-tauri/src/update.rs` | updates of the desktop app |
 | `public/armies.js`, `public/music.js` | armies and their symbols, music |
+| `public/styles.js` | the styles of the map |
 | `website/` | presentation page |
 | `src-tauri/` | desktop app: a tag such as `v1.11.1` builds it and publishes a release |
 | `public/board.js` | 3D map, with Three.js |
@@ -93,6 +95,7 @@ Borderdice is an independent project, not affiliated with the publishers of any 
 - **Mappa generata a ogni partita**, da 18 a 90 territori.
 - **Mappe reali**: Europa, Asia, Africa, Nord America, Sud America e Oceania.
 - **Seme della mappa**: un testo qualsiasi fino a 12 caratteri, per esempio `20270101`. Stesso seme e stessa vastità, stessa mappa. Si condivide con un link.
+- **Sei stili di mappa**: classico, antica carta geografica, sala operazioni, radar notturno, atlante scolastico e tavolo di legno. Si sceglie prima di iniziare: in rete, ognuno vede il suo.
 - **Regole classiche**: rinforzi, continenti, fino a tre dadi a testa, carte e tris, obiettivi segreti o conquista totale. Nessuno parte con più di metà di un continente, né può essere eliminato prima della fine del quarto giro.
 - **Partite a giri o a tempo** (da 8 a 20 giri, o da 15 a 120 minuti): alla fine contano i punti. Si finisce il giro, oppure si continua finché due dadi bassi chiudono la partita, come nei tornei.
 - **Regole facoltative**, anche insieme: conquista delle capitali al posto degli obiettivi, nebbia di guerra, zone impraticabili, centri di produzione, armi speciali (carri, aerei, navi e sommergibili), tregue tra giocatori (che si possono tradire, pagando).

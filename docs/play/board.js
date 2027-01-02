@@ -2,6 +2,7 @@
 // Draws only when something changes, so a long game does not drain the battery.
 import * as THREE from 'three';
 import { CONTINENT_COLORS } from './mini.js';
+import { lookOf, paintSea as paintWater, paintGrain } from './styles.js';
 import { isArmy, drawArmy } from './armies.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
@@ -40,6 +41,7 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   sun.shadow.bias = -0.0006;
   scene.add(sun);
 
+  let look = lookOf(), dress = ''; // how the map is drawn: see styles.js
   let root = null, map = null, land = [], tokens = [], unit = 1, last = null, lastUi = {}, byContinent = false, hover = -1, insets = { left: 0, right: 0, top: 0, bottom: 0 };
   let dirty = true, marks = { id: '', list: [] };
   const held = new Map(); // territory -> what it still shows while an animation is on its way
@@ -51,14 +53,14 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
   // --- number badges: one texture for each look, shared -------------------------------------------
   const badges = new Map();
   function badge(color, n, state, army) {
-    const id = `${color}/${n}/${state}/${army}`;
+    const id = `${look.font || ''}${look.ring || ''}/${color}/${n}/${state}/${army}`;
     if (badges.has(id)) return badges.get(id);
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const g = c.getContext('2d'), light = ['white', 'yellow'].includes(color);
-    g.beginPath(); g.arc(64, 64, army ? 57 : 50, 0, 7); g.fillStyle = PLAYER_COLORS[color]; g.fill();
-    g.lineWidth = 7; g.strokeStyle = state === 'sel' ? '#ffffff' : state === 'target' ? '#ffdf7a' : 'rgba(8,24,30,.85)'; g.stroke();
+    g.beginPath(); if (look.square) g.rect(8, army ? 8 : 16, 112, army ? 112 : 98); else g.arc(64, 64, army ? 57 : 50, 0, 7); g.fillStyle = PLAYER_COLORS[color]; g.fill();
+    g.lineWidth = 7; g.strokeStyle = state === 'sel' ? '#ffffff' : state === 'target' ? '#ffdf7a' : look.ring || 'rgba(8,24,30,.85)'; g.stroke();
     g.fillStyle = light ? '#10252b' : '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `800 ${n > 99 ? 42 : 56}px "Avenir Next", "Helvetica Neue", sans-serif`; g.fillText(String(n), 64, army ? 43 : 55);
+    g.font = (look.font || '800 $px "Avenir Next", "Helvetica Neue", sans-serif').replace('$', n > 99 ? 42 : 56); g.fillText(String(n), 64, army ? 43 : 55);
     if (army) drawArmy(g, army, 64, 90, 42); else { g.font = '700 27px sans-serif'; g.fillText(PLAYER_MARKS[color], 64, 94); }
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
@@ -118,11 +120,11 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     const { W, H } = map, k = 4, c = water.material.map.image, g = c.getContext('2d'), own = seas.owner; g.clearRect(0, 0, c.width, c.height);
     for (let y = 0; y < H; y++) for (let x = 0; x < W;) {
       const z = own[y * W + x]; let n = 1; while (x + n < W && own[y * W + x + n] === z) n++;
-      if (z < 0 && map.cells[y * W + x] < 0) { g.fillStyle = 'rgba(8,22,28,.38)'; g.fillRect(x * k, y * k, n * k, k); } // land left out of the map
-      else if (z >= 0 && (z === ui.zone || lit.includes(z))) { g.fillStyle = z === ui.zone ? 'rgba(255,226,140,.38)' : 'rgba(120,225,245,.2)'; g.fillRect(x * k, y * k, n * k, k); }
+      if (z < 0 && map.cells[y * W + x] < 0) { g.fillStyle = look.off; g.fillRect(x * k, y * k, n * k, k); } // land left out of the map
+      else if (z >= 0 && (z === ui.zone || lit.includes(z))) { g.fillStyle = z === ui.zone ? look.here : look.reach; g.fillRect(x * k, y * k, n * k, k); }
       x += n;
     }
-    g.strokeStyle = 'rgba(214,240,245,.62)'; g.lineWidth = 1.6; g.setLineDash([9, 7]); g.beginPath();
+    g.strokeStyle = look.zone; g.lineWidth = 1.6; g.setLineDash([9, 7]); g.beginPath();
     const line = (pts) => { if (pts.length > 2) { g.moveTo(pts[0][0] * k, pts[0][1] * k); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0] * k, pts[i][1] * k); } };
     for (const pts of borders()) line(pts);
     g.stroke(); water.material.map.needsUpdate = true;
@@ -156,6 +158,27 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     fleets = { id, list: list.map(([z, color, a, b, at, on]) => { const Z = seas.zones[z], m = new THREE.Sprite(hull(color, a, b, on)), s = sizeAt(Z); m.scale.setScalar(s); m.position.set(px(Z.x) + at * s * 0.9, 0.3, pz(Z.y)); m.renderOrder = 5; root.add(m); return m; }) };
   }
 
+  function printed(m, names, words) { // the sea of the other looks: drawn with lines, as on paper
+    const k = Math.min(8, 2048 / Math.max(m.W, m.H)), c = document.createElement('canvas'); c.width = Math.round(m.W * k); c.height = Math.round(m.H * k);
+    const g = c.getContext('2d'); g.scale(k, k); paintWater(g, m, look, CONTINENT_COLORS, names, words);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    return tex;
+  }
+  // a band that runs inside the borders of a territory and fades away from them
+  function rimOf(t, width) {
+    const pos = [], col = [], way = t.loops[0].reduce((s, p, i, l) => { const q = l[(i + 1) % l.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) > 0 ? 1 : -1;
+    for (const l of t.loops) {
+      const n = l.length, side = l.map((p, i) => { const q = l[(i + 1) % n], dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy) || 1; return [(-dy / d) * way, (dx / d) * way]; });
+      const deep = l.map((p, i) => { const a = side[(i + n - 1) % n], b = side[i], x = a[0] + b[0], y = a[1] + b[1], d = Math.hypot(x, y) || 1; return [p[0] + (x / d) * width, p[1] + (y / d) * width]; });
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        for (const [[x, y], a] of [[l[i], 1], [l[j], 1], [deep[j], 0], [l[i], 1], [deep[j], 0], [deep[i], 0]]) { pos.push(px(x), -pz(y), UP + 0.008); col.push(1, 1, 1, a); }
+      }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+    return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: look.rim[2] || '#ffffff', vertexColors: true, transparent: true, opacity: look.rim[1], depthWrite: false, side: THREE.DoubleSide }));
+  }
+
   function seaTexture(m) { // depth lines around the coasts, as on a nautical chart
     const k = 5, c = document.createElement('canvas'); c.width = m.W * k; c.height = m.H * k;
     const g = c.getContext('2d'), img = g.createImageData(c.width, c.height), d = m.sea;
@@ -175,26 +198,33 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
     return tex;
   }
 
-  function setMap(m) {
-    if (map === m) return;
+  // style: one of styles.js; names, words: what the looks that write on the sea can write
+  function setMap(m, { style = 'classic', names = [], words = {} } = {}) {
+    const wear = `${style}/${names.map((n) => n.text)}/${words.secret}`;
+    if (map === m && wear === dress) return;
+    dress = wear; look = lookOf(style); scene.background.set(look.back);
     if (root) { scene.remove(root); root.traverse((o) => { if (o.isSprite) return; o.geometry?.dispose(); for (const mat of [o.material].flat()) { mat?.map?.dispose(); mat?.dispose(); } }); }
     zones(null); map = m; unit = WIDTH / (m.real ? Math.max(m.W, m.H * 1.6) : m.W); root = new THREE.Group(); scene.add(root); land = []; tokens = []; marks = { id: '', list: [] }; last = null; held.clear(); anims.clear(); fx.clear();
     const size = [m.W * unit, m.H * unit];
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshStandardMaterial({ map: seaTexture(m), roughness: 0.85 }));
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshStandardMaterial({ map: look.sea ? printed(m, look.names ? names : [], words) : seaTexture(m), roughness: 0.85 }));
     sea.rotation.x = -Math.PI / 2; sea.receiveShadow = true; root.add(sea);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(size[0] + 0.7, 0.5, size[1] + 0.7), new THREE.MeshStandardMaterial({ color: '#0a1f27', roughness: 0.6 }));
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(size[0] + 0.7, 0.5, size[1] + 0.7), new THREE.MeshStandardMaterial({ color: look.frame, roughness: 0.6 }));
     frame.position.y = -0.27; root.add(frame);
-    const edge = new THREE.LineBasicMaterial({ color: '#0b1c22', transparent: true, opacity: 0.75 });
+    const ink = () => new THREE.LineBasicMaterial({ color: look.line, transparent: true, opacity: 0.75 }), edge = ink();
+    const grain = look.grain ? new THREE.CanvasTexture(paintGrain(look)) : null;
+    if (grain) { grain.colorSpace = THREE.SRGBColorSpace; grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(0.3, 0.3); grain.anisotropy = 8; }
     const path = (l, P) => { const p = new P(); l.forEach(([x, y], i) => p[i ? 'lineTo' : 'moveTo'](px(x), -pz(y))); return p; };
     for (const t of m.territories) {
       const shape = (t.pieces || [t.loops]).map(([out, ...holes]) => { const s = path(out, THREE.Shape); s.holes = holes.map((l) => path(l, THREE.Path)); return s; });
       const geo = new THREE.ExtrudeGeometry(shape, { depth: UP, bevelEnabled: false });
-      const top = new THREE.MeshStandardMaterial({ color: '#8fa', roughness: 0.75 });
+      const top = new THREE.MeshStandardMaterial({ color: '#8fa', roughness: 0.75, map: grain });
       const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(CONTINENT_COLORS[t.continent % CONTINENT_COLORS.length]).multiplyScalar(0.75), roughness: 0.9 });
       const mesh = new THREE.Mesh(geo, [top, side]);
       mesh.rotation.x = -Math.PI / 2; mesh.castShadow = mesh.receiveShadow = true; mesh.userData.t = t.id;
+      const border = look.neon ? ink() : edge; mesh.userData.border = border;
+      if (look.rim) { mesh.userData.rim = rimOf(t, look.rim[0]); mesh.add(mesh.userData.rim); }
       for (const l of t.loops) {
-        const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(l.map(([x, y]) => new THREE.Vector3(px(x), -pz(y), UP + 0.012))), edge);
+        const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(l.map(([x, y]) => new THREE.Vector3(px(x), -pz(y), UP + 0.012))), border);
         mesh.add(line);
       }
       root.add(mesh); land.push(mesh);
@@ -217,11 +247,11 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
         pos.push(...a, ...b, ...c, ...a, ...c, ...e);
       }
       const ribbon = new THREE.BufferGeometry(); ribbon.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      root.add(new THREE.Mesh(ribbon, new THREE.MeshBasicMaterial({ color: '#f4ead0', side: THREE.DoubleSide })));
+      root.add(new THREE.Mesh(ribbon, new THREE.MeshBasicMaterial({ color: look.ribbon, side: THREE.DoubleSide })));
     }
     // sea routes: a row of buoys
     const pts = m.routes.flatMap((r) => { const n = Math.max(2, Math.round(r.d / 1.5)); return Array.from({ length: n + 1 }, (_, i) => [r.ax + ((r.bx - r.ax) * i) / n, r.ay + ((r.by - r.ay) * i) / n]); });
-    const buoys = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 10), new THREE.MeshStandardMaterial({ color: '#f4ead0', emissive: '#6d6448' }), pts.length);
+    const buoys = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 10), new THREE.MeshStandardMaterial({ color: look.buoy, emissive: look.glow }), pts.length);
     pts.forEach(([x, y], i) => buoys.setMatrixAt(i, new THREE.Matrix4().makeTranslation(px(x), 0.04, pz(y))));
     root.add(buoys);
     fit();
@@ -258,9 +288,13 @@ export function createBoard(container, { onPick = () => {}, onHover = () => {} }
       const [top] = land[i].material, sel = ui.from === i || ui.to === i, target = ui.targets?.has(i);
       c.set(byContinent || !own ? CONTINENT_COLORS[t.continent % CONTINENT_COLORS.length] : PLAYER_COLORS[own]);
       if (t.blocked) c.set('#3c484c');
-      if (!byContinent && own) c.lerp(new THREE.Color('#1d3b40'), 0.2);
-      if (ui.targets && !target && !sel) c.lerp(new THREE.Color('#1d3b40'), 0.38);
+      const pure = c.getHex();
+      if (look.sea || (!byContinent && own)) c.lerp(new THREE.Color(look.paper), look.wash);
+      if (ui.targets && !target && !sel) c.lerp(new THREE.Color(look.dim), 0.38);
       top.color.copy(c);
+      const { rim, border } = land[i].userData;
+      if (rim && !look.rim[2]) rim.material.color.set(pure);
+      if (look.neon) border.color.set(pure);
       top.emissive.set(sel ? '#5a5032' : target ? '#3a3212' : hover === i ? '#1c2a2a' : '#000000');
       const lift = sel ? 0.16 : target ? 0.07 : 0;
       land[i].position.y = lift;

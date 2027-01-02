@@ -60,6 +60,7 @@
             <div class="field random"><label for="size"><span data-i18n="new.size"></span> <output id="sizeOut" for="size"></output></label>
               <input id="size" type="range" min="18" max="90" step="1" value="42" list="sizeTicks">
               <div class="ticks" id="presets"></div><p id="sizeNote" class="note"></p></div>
+            <div class="field"><label for="style" data-i18n="new.style"></label><select id="style" class="styles"></select></div>
             <div class="field"><span class="label" id="plLabel" data-i18n="new.players"></span><div class="seg" id="players" role="group" aria-labelledby="plLabel"></div></div>
           </div>
         </div>
@@ -97,6 +98,7 @@
         <figure class="preview"><canvas id="waitMap"></canvas><button id="waitReroll" type="button" data-i18n="new.reroll" hidden></button><figcaption><span id="waitInfo"></span><span id="waitSeed"></span></figcaption></figure>
         <ol id="waitSeats" class="seats"></ol>
       </div>
+      <div class="field" id="waitStyleField"><label for="waitStyle" data-i18n="wait.style"></label><select id="waitStyle" class="styles"></select></div>
       <div id="invite"><span class="label" data-i18n="wait.invite"></span><div class="links"><button id="shCopy" type="button" data-i18n="wait.copy"></button><button id="shNative" type="button" data-i18n="wait.share" hidden></button><a data-sh="WhatsApp">WhatsApp</a><a data-sh="Telegram">Telegram</a><a data-sh="X">X</a><a data-sh="Threads">Threads</a><a data-sh="Facebook">Facebook</a></div></div>
       <p id="waitStatus" role="status"></p>
       <button id="waitStart" class="primary big" type="button" data-i18n="wait.start"></button>
