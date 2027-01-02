@@ -21,6 +21,7 @@ import { ARMY_KEYS, isArmy } from './armies.js';
 import { createTable } from './table.js';
 import { validSeed, SIZE_MIN, SIZE_MAX, sizeFor, worldOf } from './map.js';
 import { MAX_PLAYERS, LIMITS, ROUNDS, eventsFor } from './engine.js';
+import { zonesOf, FLEET } from './arms.js';
 
 const APP_ID = 'borderdice-v1';
 const TOKEN_KEY = 'borderdice.token', ROOM_KEY = 'borderdice.room';
@@ -42,12 +43,17 @@ const goodSize = (c) => (worldOf(c.seed) ? c.size === sizeFor(c.seed) : within(c
 // what a public room says about itself in the lobby
 function readInfo(c) {
   if (!validSeed(c.seed) || !goodSize(c) || !within(c.max, 2, MAX_PLAYERS) || !within(c.n, 1, MAX_PLAYERS)) return null;
-  return { seed: c.seed, size: c.size, max: c.max, n: Math.min(c.n, c.max), missions: c.missions !== false, clock: CLOCKS.includes(c.clock) ? c.clock : 0, limit: LIMITS.includes(c.limit) ? c.limit : 0, rounds: !c.limit && ROUNDS.includes(c.rounds) ? c.rounds : 0, ending: c.ending === 'dice' ? 'dice' : 'round', capitals: c.capitals === true, fog: c.fog === true, blocked: c.blocked === true, centres: c.centres === true, truces: c.truces === true, title: cleanNick(c.title), fill: c.fill === true };
+  return { seed: c.seed, size: c.size, max: c.max, n: Math.min(c.n, c.max), missions: c.missions !== false, clock: CLOCKS.includes(c.clock) ? c.clock : 0, limit: LIMITS.includes(c.limit) ? c.limit : 0, rounds: !c.limit && ROUNDS.includes(c.rounds) ? c.rounds : 0, ending: c.ending === 'dice' ? 'dice' : 'round', capitals: c.capitals === true, fog: c.fog === true, blocked: c.blocked === true, centres: c.centres === true, special: c.special === true, truces: c.truces === true, title: cleanNick(c.title), fill: c.fill === true };
 }
 // a room's settings as sent by its host
 function readCfg(c) {
   const i = c && readInfo({ ...c, n: 1 });
-  return i && { seed: i.seed, size: i.size, max: i.max, missions: i.missions, clock: i.clock, limit: i.limit, rounds: i.rounds, ending: i.ending, capitals: i.capitals, fog: i.fog, blocked: i.blocked, centres: i.centres, truces: i.truces, title: i.title, fill: i.fill, autoSetup: c.autoSetup === true, public: c.public === true };
+  return i && { seed: i.seed, size: i.size, max: i.max, missions: i.missions, clock: i.clock, limit: i.limit, rounds: i.rounds, ending: i.ending, capitals: i.capitals, fog: i.fog, blocked: i.blocked, centres: i.centres, special: i.special, truces: i.truces, title: i.title, fill: i.fill, autoSetup: c.autoSetup === true, public: c.public === true };
+}
+function goodArms(v) {
+  const A = v.arms, n = zonesOf(v).length, list = (l, size, max) => Array.isArray(l) && l.length === size && l.every((x) => within(x, 0, max)), pair = (p) => list(p, 2, FLEET);
+  return A && typeof A === 'object' && list(A.tank, v.size, 1) && list(A.plane, v.size, 1) && Array.isArray(A.sea) && A.sea.length === n && A.sea.every((z) => Array.isArray(z) && z.length === v.players.length && z.every(pair))
+    && Array.isArray(A.flown) && A.flown.every((t) => within(t, 0, v.size - 1)) && Array.isArray(A.moved) && A.moved.length === n && A.moved.every(pair) && list(A.spent, n, FLEET);
 }
 // a guest draws what the host sends: refuse anything that could break the page
 function goodView(v) {
@@ -56,8 +62,9 @@ function goodView(v) {
     && [v.truces, v.offers].every((l) => l == null || (Array.isArray(l) && l.every((x) => x && within(x.a, 0, v.players.length - 1) && within(x.b, 0, v.players.length - 1) && within(x.until ?? x.n, 1, 1e6))))
     && (!v.truces || (Array.isArray(v.offers) && Array.isArray(v.shame) && v.rest && typeof v.rest === 'object'))
     && [v.hidden, v.centres, v.placed, v.capitals].every((l) => l == null || (Array.isArray(l) && l.every((t) => t === null || within(t, 0, v.size - 1))))
+    && (v.arms == null || goodArms(v))
     && (v.frames == null || (Array.isArray(v.frames) && v.frames.length <= 600 && v.frames.every((f) => f && within(f.r, 0, 1e6) && within(f.p, 0, v.players.length - 1) && Array.isArray(f.b) && f.b.length === v.size && f.b.every((x) => within(x, -1000, v.players.length * 1000)))))
-    && (v.saga == null || (Array.isArray(v.saga) && v.saga.length <= 80 && v.saga.every((e) => e && within(e.r, 0, 1e6) && [e.p, e.q].every((p) => within(p, 0, v.players.length - 1)) && [e.la, e.ld, e.n].every((n) => n == null || within(n, 0, 1e6)) && (e.to == null || within(e.to, 0, v.size - 1)))))
+    && (v.saga == null || (Array.isArray(v.saga) && v.saga.length <= 80 && v.saga.every((e) => e && within(e.r, 0, 1e6) && [e.p, e.q].every((p) => within(p, 0, v.players.length - 1)) && [e.la, e.ld, e.n].every((n) => n == null || within(n, 0, 1e6)) && (e.to == null || within(e.to, 0, v.size - 1)) && (e.z == null || within(e.z, 0, 99)))))
     && Array.isArray(v.armies) && v.armies.length === v.size && v.armies.every((a) => within(a, 0, 1e6)) && within(v.turn, 0, v.players.length - 1);
 }
 
@@ -96,7 +103,7 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
   function announce() {
     if (role !== 'host') return;
     const humans = seats.length || 1;
-    lobby.announce({ code, lang: getLang(), name: seats[0].name, live: started, seed: cfg.seed, size: cfg.size, max: cfg.max, n: humans, missions: cfg.missions, clock: cfg.clock, limit: cfg.limit, rounds: cfg.rounds || undefined, ending: cfg.ending, capitals: cfg.capitals, fog: cfg.fog, blocked: cfg.blocked, centres: cfg.centres, truces: cfg.truces, title: cfg.title || undefined, fill: cfg.fill }).catch(() => {});
+    lobby.announce({ code, lang: getLang(), name: seats[0].name, live: started, seed: cfg.seed, size: cfg.size, max: cfg.max, n: humans, missions: cfg.missions, clock: cfg.clock, limit: cfg.limit, rounds: cfg.rounds || undefined, ending: cfg.ending, capitals: cfg.capitals, fog: cfg.fog, blocked: cfg.blocked, centres: cfg.centres, special: cfg.special, truces: cfg.truces, title: cfg.title || undefined, fill: cfg.fill }).catch(() => {});
   }
   function tellGame(ev = [], only = null) {
     const left = table.left();

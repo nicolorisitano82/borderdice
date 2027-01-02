@@ -3,6 +3,7 @@
 // Everybody else gets viewFor(state, seat): the same state without other players' cards and missions.
 import { generateMap, rngFrom, hashSeed, sizeFor } from './map.js';
 import { dealArmies } from './armies.js';
+import * as arms from './arms.js';
 
 export const COLORS = ['red', 'blue', 'green', 'yellow', 'violet', 'white'];
 export const NEUTRAL = 'neutral';
@@ -122,11 +123,13 @@ function sightOf(s, seat) {
 export function eventsFor(s, seat, ev) {
   const hushed = (e) => ['offer', 'refuse'].includes(e.k) && e.p !== seat && e.q !== seat; // talks are private, truces are not
   if (ev.some(hushed)) ev = ev.filter((e) => !hushed(e));
+  if (s.arms) ev = arms.heard(ev, seat);
   if (!foggy(s)) return ev;
   const seen = sightOf(s, seat);
   return ev.flatMap((e) => {
     if (e.p === seat || e.q === seat) return [e];
-    if (e.k === 'place') return seen.has(e.t) ? [e] : [];
+    if (e.k === 'place' || (e.k === 'buy' && e.t != null)) return seen.has(e.t) ? [e] : [];
+    if (e.k === 'strike' && e.to != null) return seen.has(e.from) || seen.has(e.to) ? [e] : [];
     if (e.k === 'move' || e.k === 'occupy') return seen.has(e.from) || seen.has(e.to) ? [e] : [];
     if (e.k === 'battle' && !seen.has(e.from) && !seen.has(e.to)) return e.taken ? [{ k: 'took', p: e.p, q: e.q, to: e.to }] : [];
     return [e];
@@ -143,7 +146,7 @@ export function closingTotal(s, seat = s.turn) {
 const shuffle = (a, rng) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // dice from the system's random generator, without bias
 export const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
-const rollDice = (n, rng) => Array.from({ length: n }, () => 1 + Math.floor(rng() * 6)).sort((a, b) => b - a);
+export const rollDice = (n, rng) => Array.from({ length: n }, () => 1 + Math.floor(rng() * 6)).sort((a, b) => b - a);
 
 // --- missions ----------------------------------------------------------------------------------
 export const missionTarget = (size) => scale(24, size);
@@ -185,7 +188,7 @@ export function missionProgress(s, seat, mission) { // { have, need }
 
 // --- a new game -----------------------------------------------------------------------------------
 // players: [{ name, kind: 'human' | 'computer', level, style }]
-export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false, truces = false, rounds = 0, even = true }, rng = secureRandom) {
+export function newGame({ seed, size, players, missions = true, autoSetup = false, limit = 0, ending = 'round', capitals = false, fog = false, blocked = false, centres = false, truces = false, special = false, rounds = 0, even = true }, rng = secureRandom) {
   if (!Array.isArray(players) || players.length < 2 || players.length > MAX_PLAYERS) throw new Error('2 to 6 players');
   size = sizeFor(seed, size, players.length);
   const map = generateMap(seed, size, !!blocked), lands = map.territories.filter((t) => !t.blocked).map((t) => t.id);
@@ -211,6 +214,7 @@ export function newGame({ seed, size, players, missions = true, autoSetup = fals
   else list.forEach((p) => { if (p.kind !== NEUTRAL) p.mission = { k: 'all' }; });
   // the neutral army, and everybody's when asked, is spread at random, more along the borders
   list.forEach((p, i) => { if (autoSetup || p.kind === NEUTRAL) spread(s, map, i, rng); });
+  if (special) arms.newArms(s);
   s.first = s.turn = Math.floor(rng() * players.length);
   if (autoSetup) startTurn(s, s.turn, []);
   else s.pool = Math.min(3, list[s.turn].left);
@@ -257,7 +261,7 @@ function nextSeat(s, from) { for (let k = 1; k <= s.players.length; k++) { const
 const wraps = (s, from, to) => { const at = (i) => (i - s.first + s.players.length) % s.players.length; return at(to) <= at(from); };
 const frame = (s) => { s.frames.push({ r: s.round, p: s.turn, b: s.owner.map((o, t) => o * 1000 + Math.min(999, s.armies[t])) }); if (s.frames.length > 600) s.frames.splice(1, 1); };
 function startTurn(s, seat, ev) {
-  s.turn = seat; s.phase = 'reinforce'; s.conquered = false; s.taken = 0; s.placed = []; s.pending = null;
+  s.turn = seat; s.phase = 'reinforce'; s.conquered = false; s.taken = 0; s.placed = []; s.pending = null; arms.newDay(s);
   s.pool = incomeOf(s, seat);
   s.turns = (s.turns || 0) + 1;
   if (!s.round) s.round = 1;
@@ -313,17 +317,18 @@ function checkWin(s, ev) {
   if (have >= need) win(s, seat, ev, 'mission');
 }
 
-const int = (n) => Number.isInteger(n);
-const must = (ok, why) => { if (!ok) throw new Error(why); };
+export const int = (n) => Number.isInteger(n);
+export const must = (ok, why) => { if (!ok) throw new Error(why); };
 
 // Apply one action of the player in `seat`. Changes the state and returns the events to show.
 // Error messages are keys of the page's translations (err.*).
 // what will be told about the war when it is over (story.js): of the battles only the bloodiest, and the best defence
 function note(s, r, ev) {
-  const log = (s.saga ??= []), best = (k, e, n) => { const i = log.findIndex((x) => x.k === k); if (i >= 0 && log[i].n >= n) return; if (i >= 0) log.splice(i, 1); log.push({ k, r, p: e.p, q: e.q, to: e.to, la: e.la, ld: e.ld, taken: e.taken, n }); };
+  const log = (s.saga ??= []), best = (k, e, n, z) => { const i = log.findIndex((x) => x.k === k); if (i >= 0 && log[i].n >= n) return; if (i >= 0) log.splice(i, 1); log.push({ k, r, p: e.p, q: e.q, to: e.to, la: e.la, ld: e.ld, taken: e.taken, n, ...(z != null && { z }) }); };
   for (const e of ev) {
     if (e.k === 'battle') { if (e.la + e.ld >= 6) best('battle', e, e.la + e.ld); if (!e.taken && e.la - e.ld >= 5) best('stand', e, e.la - e.ld); }
     if (['truce', 'betray'].includes(e.k) && log.length < 60) log.push({ k: e.k, r, p: e.p, q: e.q, n: e.n });
+    if (e.k === 'naval' && e.la + e.ld >= 2) best('naval', { ...e, to: undefined }, e.la + e.ld, e.z);
     if (e.k === 'out') log.push({ k: 'out', r, p: e.by, q: e.p });
   }
 }
@@ -372,6 +377,16 @@ function step(s, seat, a, rng) {
       placed(s, seat);
       break;
     }
+    case 'buy':
+      must(s.arms, 'err.bad'); must(s.phase === 'reinforce', 'err.phase');
+      must(me.cards.length < HAND_LIMIT, 'err.mustTrade');
+      arms.buy(s, seat, a, ev);
+      placed(s, seat);
+      break;
+    case 'strike': case 'sail': case 'naval': case 'land':
+      must(s.arms, 'err.bad'); must(s.phase === 'attack', 'err.phase'); must(!s.pending, 'err.occupy');
+      if (a.type === 'land') land(s, seat, a, ev); else arms[a.type](s, seat, a, ev);
+      break;
     case 'break': {
       must(truceOf(s, seat), 'err.noOffer');
       must(s.phase === 'reinforce', 'err.phase');
@@ -407,32 +422,19 @@ function step(s, seat, a, rng) {
       must(s.armies[from] > 1, 'err.oneArmy');
       must(!isSafe(s, to), 'err.safe');
       must(!allied(s, seat, s.owner[to]), 'err.truce');
-      const dice = a.dice == null ? 3 : a.dice, victim = s.owner[to], foe = s.players[victim];
+      const dice = a.dice == null ? 3 : a.dice;
       must(int(dice) && dice >= 1 && dice <= 3, 'err.bad');
       // to the end: keep rolling while three dice are possible (or as many as at the start, if fewer)
-      const floor = a.all ? Math.min(3, s.armies[from] - 1) : 0;
-      let la = 0, ld = 0, rolls = 0, last;
-      do {
-        const A = rollDice(Math.min(dice, s.armies[from] - 1), rng), D = rollDice(Math.min(3, s.armies[to]), rng);
-        let x = 0, y = 0;
-        for (let i = 0; i < Math.min(A.length, D.length); i++) if (A[i] > D[i]) y++; else x++; // ties: the defender wins
-        s.armies[from] -= x; s.armies[to] -= y; la += x; ld += y; rolls++;
-        last = { a: A, d: D };
-      } while (a.all && s.armies[to] > 0 && s.armies[from] - 1 >= floor);
-      me.st.losses += la; me.st.kills += ld; foe.st.losses += ld; foe.st.kills += la;
-      const taken = s.armies[to] === 0;
-      ev.push({ k: 'battle', p: seat, q: victim, from, to, a: last.a, d: last.d, la, ld, rolls, taken });
-      if (!taken) break;
-      s.owner[to] = seat; s.conquered = true; s.taken++; me.st.won++; foe.st.lost++;
-      const max = s.armies[from] - 1, min = Math.min(last.a.length, max);
+      const floor = a.all ? Math.min(3, s.armies[from] - 1) : 0, tank = arms.hasTank(s, from), victim = s.owner[to];
+      const b = assault(s, s.armies[from] - 1, to, { dice, all: !!a.all, floor, tank });
+      s.armies[from] -= b.la;
+      count(s, seat, victim, b);
+      ev.push({ k: 'battle', p: seat, q: victim, from, to, ...b, ...(tank && { tank }) });
+      if (!b.taken) break;
+      arms.seized(s, from, to);
+      const max = s.armies[from] - 1, min = Math.min(b.a.length, max);
       s.pending = { from, to, min, max };
-      if (countOf(s, victim) === 0) {
-        foe.alive = false; foe.killedBy = seat;
-        me.cards.push(...foe.cards); foe.cards = [];
-        ev.push({ k: 'out', p: victim, by: seat });
-        if (s.truces) { const two = s.players.filter(plays).length < 3; s.offers = two ? [] : s.offers.filter((o) => o.a !== victim && o.b !== victim); endTruces(s, (x) => two || x.a === victim || x.b === victim, ev); } // between the last two there is no peace
-        if (s.limit && s.ending === 'round' && s.reshuffled) s.sudden = true; // from the second deck on, an elimination ends the game
-      }
+      conquer(s, seat, to, ev);
       if (min === max) occupy(s, seat, max, ev);
       break;
     }
@@ -450,10 +452,13 @@ function step(s, seat, a, rng) {
       must(s.phase === 'attack' || s.phase === 'fortify', 'err.phase'); must(!s.pending, 'err.occupy');
       const from = terr(a.from), to = terr(a.to);
       must(from !== to && s.owner[from] === seat && s.owner[to] === seat, 'err.notYours');
-      must(map.territories[from].adj.includes(to), 'err.notNear');
+      const near = map.territories[from].adj.includes(to), ferry = near ? null : arms.ferries(s, seat, from).get(to);
+      must(near || ferry, 'err.notNear');
       must(int(a.n) && a.n >= 1 && a.n < s.armies[from], 'err.pool');
+      must(!ferry || a.n <= ferry.n, 'err.hold');
       s.armies[from] -= a.n; s.armies[to] += a.n;
-      ev.push({ k: 'move', p: seat, from, to, n: a.n });
+      if (near) arms.moved(s, from, to); // tanks and aircraft go along where there is room for them
+      ev.push({ k: 'move', p: seat, from, to, n: a.n, ...(ferry && { z: ferry.z }) });
       checkWin(s, ev);
       if (s.phase !== 'over') endTurn(s, ev);
       break;
@@ -467,15 +472,56 @@ function step(s, seat, a, rng) {
   s.seq++;
   return ev;
 }
+// Dice until the territory falls or the attack stops; `n` armies can be lost. A tank adds one to the best die.
+function assault(s, n, to, { dice = 3, all = true, floor = 1, tank = false }) {
+  let la = 0, ld = 0, rolls = 0, A, D;
+  do {
+    A = rollDice(Math.min(dice, n - la), s.rng); D = rollDice(Math.min(3, s.armies[to]), s.rng);
+    let x = 0, y = 0;
+    for (let i = 0; i < Math.min(A.length, D.length); i++) if (A[i] + (tank && !i ? 1 : 0) > D[i]) y++; else x++; // ties: the defender wins
+    s.armies[to] -= y; la += x; ld += y; rolls++;
+  } while (all && s.armies[to] > 0 && n - la >= Math.max(1, floor));
+  return { a: A, d: D, la, ld, rolls, taken: s.armies[to] === 0 };
+}
+function count(s, seat, victim, { la, ld }) { const me = s.players[seat].st, foe = s.players[victim].st; me.losses += la; me.kills += ld; foe.losses += ld; foe.kills += la; }
+// a territory with no defenders left changes hands
+function conquer(s, seat, to, ev) {
+  const victim = s.owner[to], foe = s.players[victim], me = s.players[seat];
+  s.owner[to] = seat; s.conquered = true; s.taken++; me.st.won++; foe.st.lost++;
+  if (countOf(s, victim) > 0) return;
+  foe.alive = false; foe.killedBy = seat;
+  me.cards.push(...foe.cards); foe.cards = [];
+  arms.disband(s, victim);
+  ev.push({ k: 'out', p: victim, by: seat });
+  if (s.truces) { const two = s.players.filter(plays).length < 3; s.offers = two ? [] : s.offers.filter((o) => o.a !== victim && o.b !== victim); endTruces(s, (x) => two || x.a === victim || x.b === victim, ev); } // between the last two there is no peace
+  if (s.limit && s.ending === 'round' && s.reshuffled) s.sudden = true; // from the second deck on, an elimination ends the game
+}
+// a landing is fought to the end: whoever goes ashore does not come back
+function land(s, seat, a, ev) {
+  const to = a.to, victim = s.owner[to], n = arms.embark(s, seat, a, ev);
+  if (n < 1) return;
+  const b = assault(s, n, to, {});
+  count(s, seat, victim, b);
+  ev.push({ k: 'battle', p: seat, q: victim, from: a.from, to, z: a.z, n, ...b });
+  if (!b.taken) return;
+  arms.seized(s, null, to);
+  s.armies[to] = n - b.la;
+  conquer(s, seat, to, ev);
+  settled(s, ev);
+}
 // on to the attack when no army is left, or none of those left has a place to go
 function placed(s, seat) {
   if (s.pool > 0 && s.owner.some((o, t) => o === seat && (roomFor(s, t) > 0 || canBuild(s, seat, t)))) return;
+  if (s.pool > 0 && arms.KINDS.some((k) => arms.placesFor(s, seat, k).length)) return;
   s.pool = 0; s.phase = 'attack';
 }
 function occupy(s, seat, n, ev) {
   const { from, to } = s.pending;
   s.armies[from] -= n; s.armies[to] = n; s.pending = null;
   ev.push({ k: 'occupy', p: seat, from, to, n });
+  settled(s, ev);
+}
+function settled(s, ev) {
   checkWin(s, ev);
   if (s.sudden && s.phase !== 'over') { s.sudden = false; if (!winOnPoints(s, ev)) s.endRound = s.round + 1; }
 }
@@ -485,7 +531,7 @@ export function viewFor(s, seat) {
   const over = s.phase === 'over', { deck, discard, frames, saga, players, made, ...pub } = s;
   const seen = foggy(s) ? sightOf(s, seat) : null; // hidden armies are sent as 0, with their territories in `hidden`
   return {
-    ...pub, owner: s.owner.slice(), armies: s.armies.map((n, t) => (!seen || seen.has(t) ? n : 0)), hidden: seen ? s.owner.flatMap((o, t) => (o >= 0 && !seen.has(t) ? [t] : [])) : [],
+    ...pub, owner: s.owner.slice(), armies: s.armies.map((n, t) => (!seen || seen.has(t) ? n : 0)), ...(s.arms && { arms: arms.armsFor(s, seat, seen) }), hidden: seen ? s.owner.flatMap((o, t) => (o >= 0 && !seen.has(t) ? [t] : [])) : [],
     pending: s.pending && (!seen || seat === s.turn) ? { ...s.pending } : null, centres: s.centres && s.centres.slice(), placed: (s.placed || []).slice(), capitals: s.capitals && s.capitals.slice(), me: seat,
     ...(s.truces && { truces: s.truces.map((x) => ({ ...x })), offers: s.offers.filter((o) => o.a === seat || o.b === seat).map((o) => ({ ...o })), rest: { ...s.rest }, shame: s.shame.slice() }), deckLeft: deck.length,
     players: players.map((p, i) => ({ ...p, st: { ...p.st }, cards: i === seat ? p.cards.slice() : null, hand: p.cards.length, mission: i === seat || over ? p.mission : null })),
@@ -496,8 +542,8 @@ export function viewFor(s, seat) {
 // --- odds ---------------------------------------------------------------------------------------------
 // chance that `a` attacking armies (one more stays behind) take a territory held by `d`
 const LOSS = {};
-function losses(a, d) { // probabilities of the attacker losing 0, 1, ... armies in one roll
-  const id = a * 10 + d;
+function losses(a, d, tank) { // probabilities of the attacker losing 0, 1, ... armies in one roll
+  const id = a * 10 + d + (tank ? 100 : 0);
   if (LOSS[id]) return LOSS[id];
   const out = new Array(Math.min(a, d) + 1).fill(0), total = 6 ** (a + d), v = new Array(a + d);
   for (let i = 0; i < total; i++) {
@@ -505,21 +551,21 @@ function losses(a, d) { // probabilities of the attacker losing 0, 1, ... armies
     for (let k = 0; k < a + d; k++) { v[k] = x % 6; x = Math.floor(x / 6); }
     const A = v.slice(0, a).sort((p, q) => q - p), D = v.slice(a).sort((p, q) => q - p);
     let lost = 0;
-    for (let k = 0; k < out.length - 1; k++) if (A[k] <= D[k]) lost++;
+    for (let k = 0; k < out.length - 1; k++) if (A[k] + (tank && !k ? 1 : 0) <= D[k]) lost++;
     out[lost]++;
   }
   return (LOSS[id] = out.map((n) => n / total));
 }
 const ODDS = new Map();
-export function winChance(a, d) {
+export function winChance(a, d, tank = false) {
   if (a <= 0) return 0;
   if (d <= 0) return 1;
   if (a > 60 || d > 60) { const k = 60 / Math.max(a, d); a = Math.max(1, Math.round(a * k)); d = Math.max(1, Math.round(d * k)); }
-  const id = a * 100 + d;
+  const id = a * 100 + d + (tank ? 1e5 : 0);
   if (ODDS.has(id)) return ODDS.get(id);
-  const p = losses(Math.min(3, a), Math.min(3, d)), n = p.length - 1;
+  const p = losses(Math.min(3, a), Math.min(3, d), tank), n = p.length - 1;
   let sum = 0;
-  for (let k = 0; k <= n; k++) sum += p[k] * winChance(a - k, d - (n - k));
+  for (let k = 0; k <= n; k++) sum += p[k] * winChance(a - k, d - (n - k), tank);
   ODDS.set(id, sum);
   return sum;
 }

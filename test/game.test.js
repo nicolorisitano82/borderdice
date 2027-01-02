@@ -328,6 +328,61 @@ for (const ending of ['round', 'dice']) for (let k = 0; k < 6; k++) {
   assert.ok(['battle', 'stand', 'truce', 'out'].every((k) => kinds.has(k)), [...kinds].join());
 }
 
+// --- special forces ---
+{
+  const arms = await import('../public/arms.js'), { seasOf } = await import('../public/seas.js'), { generateMap, WORLD_KEYS } = await import('../public/map.js');
+  // the sea zones: joined together, named, each with a coast, always the same for a seed
+  for (const seed of [...WORLD_KEYS.map((k) => '@' + k), 'mare', 'porto', 'isola']) {
+    const m = generateMap(seed, 42), { owner, zones } = seasOf(m), met = new Set([0]);
+    for (const a of met) for (const b of zones[a].adj) { met.add(b); assert.ok(zones[b].adj.includes(a)); }
+    assert.equal(met.size, zones.length, `${seed}: one sea`); assert.equal(new Set(zones.map((z) => z.name)).size, zones.length);
+    assert.ok(zones.length >= 4 && zones.every((z) => z.coast.length && z.room >= 3 && z.name && z.it));
+    assert.ok(owner.every((z, i) => z < 0 || m.cells[i] < 0));
+  }
+  assert.equal(seasOf(generateMap('mare', 42)).zones.map((z) => z.name + z.coast).join(), seasOf({ ...generateMap('mare', 42) }).zones.map((z) => z.name + z.coast).join());
+  const start = (opt = {}) => { const s = newGame({ seed: '@europe', size: 60, missions: false, autoSetup: true, special: true, players: human(3), ...opt }, seededRandom('arms')); s.round = 9; s.first = 0; s.turn = 0; s.pool = 50; return s; };
+  const dice = (...d) => () => (d.length > 1 ? d.shift() : d[0]) / 6 - 0.01; // these numbers, then the last one again
+  const s = start(), Z = arms.zonesOf(s), z = Z.findIndex((x) => x.coast.some((t) => s.owner[t] === 0) && x.coast.some((t) => s.owner[t] === 1)), port = Z[z].coast.find((t) => s.owner[t] === 0), shore = Z[z].coast.find((t) => s.owner[t] === 1 && !mapOf(s).territories[port].adj.includes(t));
+  const no = (x, a, why) => assert.throws(() => apply(x, x.turn, a, dice(1)), { message: why });
+  // buying
+  apply(s, 0, { type: 'buy', what: 'tank', t: port }); no(s, { type: 'buy', what: 'tank', t: port }, 'err.oneUnit'); no(s, { type: 'buy', what: 'plane', t: shore }, 'err.oneUnit'); no(s, { type: 'buy', what: 'laser', t: port }, 'err.bad');
+  apply(s, 0, { type: 'buy', what: 'plane', t: port }); for (let i = 0; i < 3; i++) apply(s, 0, { type: 'buy', what: i ? 'ship' : 'sub', z }); no(s, { type: 'buy', what: 'ship', z }, 'err.port');
+  assert.equal(s.pool, 50 - 3 - 4 - 5 - 8);
+  apply(s, 0, { type: 'place', t: port, n: s.pool }); assert.equal(s.phase, 'attack');
+  // submarines are secret, until the end
+  assert.deepEqual([viewFor(s, 0).arms.sea[z][0], viewFor(s, 1).arms.sea[z][0], viewFor(s, null).arms.sea[z][0]], [[2, 1], [2, 0], [2, 0]]);
+  assert.deepEqual(eventsFor(s, 1, [{ k: 'buy', p: 0, what: 'sub', z }, { k: 'sail', p: 0, z, y: z, n: 0, m: 1 }, { k: 'sail', p: 0, z, y: z, n: 1, m: 1 }]), [{ k: 'sail', p: 0, z, y: z, n: 1, m: 0 }]);
+  assert.ok(winChance(5, 5, true) > winChance(5, 5) + 0.1);
+  // an aircraft: once a turn, never the last army, shot down by another one
+  s.armies[shore] = 2; s.arms.plane[shore] = 1;
+  const far = arms.inRange(s, 0, port);
+  if (far.lands.includes(shore)) { const ev = apply(s, 0, { type: 'strike', from: port, to: shore }, dice(6)); assert.deepEqual([ev[0].n, ev[0].down, s.armies[shore], s.arms.plane[port]], [1, true, 1, 0]); no(s, { type: 'strike', from: port, to: shore }, 'err.plane'); }
+  // ships of an enemy stop a landing; a battle clears the sea
+  s.arms.sea[z][1] = [1, 1]; no(s, { type: 'land', z, from: port, to: shore, n: 2 }, 'err.blockade');
+  apply(s, 0, { type: 'naval', z, q: 1 }, seededRandom('sea')); assert.ok([0, 1].some((p) => !(s.arms.sea[z][p][0] + s.arms.sea[z][p][1])), 'fought to the end');
+  // a landing: submarines first, then the beach; nobody comes back
+  s.arms.sea[z] = [[2, 0], [0, 1], [0, 0]]; s.arms.spent[z] = 0; s.arms.moved[z] = [0, 0]; s.armies[port] = 10; s.armies[shore] = 1;
+  no(s, { type: 'land', z, from: port, to: shore, n: 7 }, 'err.hold');
+  const safe = s.round; s.round = 1; s.owner.forEach((o, t) => { if (o === 1 && t !== shore) s.owner[t] = 2; }); no(s, { type: 'land', z, from: port, to: shore, n: 3 }, 'err.notNear'); s.round = safe;
+  const ev = apply(s, 0, { type: 'land', z, from: port, to: shore, n: 6 }, dice(6, 6, 6, 6, 1));
+  assert.deepEqual([ev[0].k, ev[0].n, ev[0].m, ev[1].taken, s.owner[shore], s.armies[shore], s.armies[port]], ['ambush', 1, 3, true, 0, 3, 4]);
+  assert.ok(ev.some((e) => e.k === 'out') && !s.arms.sea[z][1][1], 'whoever loses the last territory loses the fleet');
+  assert.equal(arms.carriers(s, 0, z), 0); no(s, { type: 'sail', z, to: Z[z].adj[0], ships: 1 }, 'err.sailed'); // that ship has worked
+  // sailing once a turn, and carrying armies home
+  s.arms.sea[z][0] = [2, 1]; s.arms.spent[z] = 0; const y = Z[z].adj[0];
+  apply(s, 0, { type: 'sail', z, to: y, ships: 1, subs: 1 }); no(s, { type: 'sail', z: y, to: z, ships: 1 }, 'err.sailed');
+  const t2 = [...arms.ferries(s, 0, port).keys()].find((t) => !mapOf(s).territories[port].adj.includes(t)); s.armies[port] = 9;
+  if (t2 != null) { no(s, { type: 'fortify', from: port, to: t2, n: 4 }, 'err.hold'); apply(s, 0, { type: 'fortify', from: port, to: t2, n: 3 }); assert.equal(s.turn, 2); }
+  // without the rule nothing changes, and computers finish their games with no limit
+  assert.ok(!('arms' in newGame({ seed: 'A', size: 42, players: human(3) }))); no(ready(3), { type: 'buy', what: 'tank', t: 0 }, 'err.bad');
+  for (let g = 0; g < 6; g++) {
+    const rng = seededRandom('war' + g), w = newGame({ seed: ['@oceania', 'guerra' + g][g % 2], size: 42, missions: g > 2, special: true, fog: g === 1, centres: g === 2, truces: g === 3, blocked: g === 5, autoSetup: true, players: Array.from({ length: 2 + (g % 4) }, (_, i) => ({ name: 'C' + i, kind: 'computer', level: 2 + (i % 4) })) }, rng);
+    let n = 0;
+    while (w.phase !== 'over' && n++ < 60000) { apply(w, w.turn, chooseAction(viewFor(w, w.turn), w.turn, rng), rng); assert.ok(w.arms.sea.every((x) => x.every(([a, b]) => a >= 0 && b >= 0 && a + b <= arms.FLEET))); }
+    assert.equal(w.phase, 'over'); assert.equal(JSON.stringify(JSON.parse(JSON.stringify(w))), JSON.stringify(w));
+  }
+}
+
 // --- updates of the desktop app ---
 {
   const { newer, offerOf } = await import('../public/update.js');

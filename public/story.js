@@ -4,6 +4,7 @@
 import { mapOf, countOf, pointsOf, NEUTRAL } from './engine.js';
 import { worldOf } from './map.js';
 import { isArmy } from './armies.js';
+import { seasOf } from './seas.js';
 
 // Italian needs the article to agree: "i Romani", "gli Spartani"
 const IT = { romans: 'i Romani', spartans: 'gli Spartani', vikings: 'i Vichinghi', mongols: 'i Mongoli', samurai: 'i Samurai', ottomans: 'gli Ottomani', napoleon: 'i Napoleonici', british: 'i Britannici', germans: 'i Tedeschi', italians: 'gli Italiani', soviets: 'i Sovietici', americans: 'gli Americani', chinese: 'i Cinesi', partisans: 'i Partigiani' };
@@ -31,6 +32,7 @@ export function tellStory(v, lang = 'en') {
     const p = who[e.p], q = who[e.q]; if (!p || !q) continue;
     if (e.k === 'battle') add(e.r, 7, L(`${place(e.to)}, la grande battaglia`, `The battle of ${place(e.to)}`), L(`Cadono ${e.la + e.ld} armate in un solo assalto: ${e.la} ${di(p)}, ${e.ld} ${di(q)}. ${e.taken ? 'La piazza è presa.' : 'La piazza resiste.'}`, `${e.la + e.ld} armies fall in a single assault: ${e.la} of ${p.name}, ${e.ld} of ${q.name}. ${e.taken ? 'The place is taken.' : 'The place holds.'}`));
     if (e.k === 'stand' && !saga.some((x) => x.k === 'battle' && x.r === e.r && x.to === e.to && x.la === e.la)) add(e.r, 6, L(`L'eroica difesa: ${place(e.to)}`, `The heroic stand: ${place(e.to)}`), L(`${cap(q.name)} respinge ${p.name}, che lascia sul campo ${e.la} armate contro ${e.ld}.`, `${cap(q.name)} throws back ${p.name}, who loses ${e.la} armies against ${e.ld}.`));
+    if (e.k === 'naval' && seasOf(map).zones[e.z]) { const sea = name(seasOf(map).zones[e.z]), won = e.taken ? p : q; add(e.r, 7, L(`Cannoni in mare: ${sea}`, `Guns at sea: ${sea}`), L(`Le flotte di ${p.name} e di ${q.name} si affrontano: ${e.la + e.ld} unità a picco. Le acque restano ${di(won)}.`, `The fleets of ${p.name} and ${q.name} meet: ${e.la + e.ld} vessels go down. The waters belong to ${won.name}.`)); }
     if (e.k === 'truce' && !firsts++) add(e.r, 4, L('Strette di mano', 'Hands are shaken'), L(`${p.name} e ${q.name} firmano la tregua fino al giro ${e.n}.`, `${p.name} and ${q.name} sign a truce until round ${e.n}.`));
     if (e.k === 'betray') add(e.r, 9, L('Tradimento!', 'Betrayal!'), L(`${p.name} straccia la tregua con ${q.name}. Le cancellerie insorgono: per tre giri nessuno firmerà più nulla con chi tradisce.`, `${p.name} tears up the truce with ${q.name}. Outrage in every capital: for three rounds nobody will sign anything with the traitor.`));
     if (e.k === 'out') add(e.r, 8, L(`Cadono ${q.the}`, `The fall of ${q.the}`), L(`${cap(p.name)} travolge l'ultima guarnigione ${di(q)}, che consegna la spada e le carte.`, `${cap(p.name)} overruns the last garrison of ${q.name}, who hands over sword and cards.`));

@@ -17,7 +17,7 @@
 - **Map seeds**: any text up to 12 characters, such as `20270101`. The same seed and the same size always give the same map. Share it as a link (`?seed=20270101&size=42`).
 - **Classic rules**: reinforcements, continent bonuses, up to three dice each, territory cards and sets, secret missions or total conquest. With two players a neutral army joins in. Nobody starts with more than half of a continent, or can be eliminated before the end of the fourth round.
 - **Games of a set length** (8 to 20 rounds, or 15 to 120 minutes): at the end, points decide. Either the round is completed, or the game goes on until a low roll of two dice closes it, as in tournaments.
-- **Optional rules**, in any mix: capture the capitals instead of secret missions, fog of war, impassable lands, production centres, truces between players (which can be broken, at a price). The [complete rules](https://nicolorisitano82.github.io/borderdice/rules/) are online.
+- **Optional rules**, in any mix: capture the capitals instead of secret missions, fog of war, impassable lands, production centres, special forces (tanks, aircraft, and ships and submarines in the sea zones), truces between players (which can be broken, at a price). The [complete rules](https://nicolorisitano82.github.io/borderdice/rules/) are online.
 - **Daily challenge**: the same map, start and dice for everybody, new every day, with a result to share.
 - **Armies of history**: 14 to choose from, such as Romans, Vikings, samurai or partisans, and never two alike in a game.
 - **The story of the war**: when a game is over, turn it into a newspaper front page or an armistice with seals. Share it, or download it as a JPEG or a PDF; it is made on your device.
@@ -63,6 +63,7 @@ npm run desktop # the desktop app for this computer: needs Rust
 | `public/net.js`, `public/lobby.js`, `public/chat.js` | rooms, list of public rooms, chat |
 | `public/daily.js` | the challenge of the day |
 | `public/story.js`, `public/print.js` | the story of a finished war, and its newspaper and armistice |
+| `public/arms.js`, `public/ai-arms.js`, `public/seas.js` | special forces: their rules, how the computer uses them, the sea split into zones |
 | `public/update.js`, `src-tauri/src/update.rs` | updates of the desktop app |
 | `public/armies.js`, `public/music.js` | armies and their symbols, music |
 | `website/` | presentation page |
@@ -93,7 +94,7 @@ Borderdice is an independent project, not affiliated with the publishers of any 
 - **Seme della mappa**: un testo qualsiasi fino a 12 caratteri, per esempio `20270101`. Stesso seme e stessa vastità, stessa mappa. Si condivide con un link.
 - **Regole classiche**: rinforzi, continenti, fino a tre dadi a testa, carte e tris, obiettivi segreti o conquista totale. Nessuno parte con più di metà di un continente, né può essere eliminato prima della fine del quarto giro.
 - **Partite a giri o a tempo** (da 8 a 20 giri, o da 15 a 120 minuti): alla fine contano i punti. Si finisce il giro, oppure si continua finché due dadi bassi chiudono la partita, come nei tornei.
-- **Regole facoltative**, anche insieme: conquista delle capitali al posto degli obiettivi, nebbia di guerra, zone impraticabili, centri di produzione, tregue tra giocatori (che si possono tradire, pagando).
+- **Regole facoltative**, anche insieme: conquista delle capitali al posto degli obiettivi, nebbia di guerra, zone impraticabili, centri di produzione, armi speciali (carri, aerei, navi e sommergibili), tregue tra giocatori (che si possono tradire, pagando).
 - **Sfida del giorno**: stessa mappa, stessa partenza e stessi dadi per tutti, nuova ogni giorno, con il risultato da condividere.
 - **Armate della storia**: 14 tra cui scegliere, dai Romani ai partigiani, mai due uguali nella stessa partita.
 - **Racconto di guerra**: a fine partita, la prima pagina di un giornale o un armistizio con i sigilli, da condividere o scaricare in JPEG o PDF. Si crea sul tuo dispositivo.

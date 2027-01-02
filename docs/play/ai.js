@@ -1,6 +1,8 @@
 // Computer player. chooseAction(view, seat) returns one action at a time from what that seat may
 // know (viewFor), so it never looks at other players' cards or missions.
 import { mapOf, setsIn, winChance, countOf, holdsContinent, activeMission, isSafe, pointsIn, pointsOf, closingTotal, roomFor, canBuild, barred, allied, truceOf, truceBar, canBreak, HAND_LIMIT } from './engine.js';
+import { hasTank, placesFor, isNaval, KINDS } from './arms.js';
+import { buying, fighting } from './ai-arms.js';
 
 export const LEVELS = [1, 2, 3, 4, 5];
 export const STYLES = ['balanced', 'aggressive', 'cautious'];
@@ -43,7 +45,7 @@ export function chooseAction(v, seat, rng = Math.random) {
   const mine = map.territories.map((t) => t.id).filter((t) => v.owner[t] === seat);
   const top = (list, score) => { let b = null, bs = -Infinity; for (const x of list) { const s = score(x); if (s > bs) { bs = s; b = x; } } return [b, bs]; };
   // the best target next to a territory, were it to hold `n` armies
-  const chance = (t, n) => { let b = { s: -1, to: null, p: 0 }; for (const o of foes(t)) { if (barred(v, seat, o)) continue; const p = winChance(n - 1, v.armies[o]), s = p * value(o); if (s > b.s) b = { s, to: o, p }; } return b; };
+  const chance = (t, n) => { let b = { s: -1, to: null, p: 0 }; for (const o of foes(t)) { if (barred(v, seat, o)) continue; const p = winChance(n - 1, v.armies[o], hasTank(v, t)), s = p * value(o); if (s > b.s) b = { s, to: o, p }; } return b; };
   const threat = (t) => foes(t).reduce((n, o) => n + (v.armies[o] - 1) * (allied(v, seat, v.owner[o]) ? 0.25 : 1), 0) / (v.armies[t] + 1);
 
   if (v.pending) {
@@ -77,11 +79,12 @@ export function chooseAction(v, seat, rng = Math.random) {
       const defend = threat(b) * (holdsContinent(v, seat, c) ? 2.5 : 0.5) * (style === 'cautious' ? 1.5 : 1);
       return attack * (style === 'aggressive' ? 1.3 : 1) + defend + (b === home ? threat(b) * 2 : 0) + (v.phase === 'setup' ? P.want[c.id] * 0.6 - v.armies[b] * 0.25 : 0) + noise();
     };
+    if (v.arms && v.phase === 'reinforce') { const a = buying(v, seat, P, border.length ? top(border, (b) => chance(b, v.armies[b] + v.pool - 3).s)[0] : null, rng); if (a) return a; }
     if (v.centres && v.phase === 'reinforce') { // build where the front is, then send everything there
       const [site] = top(border.filter((b) => canBuild(v, seat, b)), score), near = border.filter((b) => v.centres.includes(b)).length;
       if (site != null && near < 1 + Math.floor(mine.length / 7)) return { type: 'build', t: site };
       const open = mine.filter((b) => roomFor(v, b) > 0), list = [open.filter((b) => v.centres.includes(b) && foes(b).length), open.filter((b) => foes(b).length), open].find((l) => l.length);
-      if (!list) return { type: 'build', t: mine.find((b) => canBuild(v, seat, b)) };
+      if (!list) { const site2 = mine.find((b) => canBuild(v, seat, b)); return site2 != null ? { type: 'build', t: site2 } : lastBuy(v, seat); }
       const [b] = top(list, score);
       return { type: 'place', t: b, n: roomFor(v, b) };
     }
@@ -92,12 +95,13 @@ export function chooseAction(v, seat, rng = Math.random) {
   if (v.phase === 'attack') {
     // ahead on points and about to roll to close the game: a third conquest would take the roll away
     if (level >= 4 && v.taken === 2 && closingTotal(v, seat) && v.players.every((p, i) => i === seat || p.kind === 'neutral' || pointsOf(v, i) < pointsOf(v, seat))) return { type: 'endAttack' };
+    const extra = fighting(v, seat, P, COURAGE[style] - Math.min(0.12, v.round / 400), rng); if (extra) return extra;
     let best = { s: 0 };
     for (const from of mine) {
       if (v.armies[from] < 2) continue;
       for (const to of foes(from)) {
         if (barred(v, seat, to)) continue;
-        const p = winChance(v.armies[from] - 1, v.armies[to]);
+        const p = winChance(v.armies[from] - 1, v.armies[to], hasTank(v, from));
         // once the card is safe, attack only when it is worth more; with huge armies, get moving
         let need = COURAGE[style] + (v.conquered ? 0.1 : 0) - (v.armies[from] > 25 ? 0.12 : 0) - Math.min(0.12, v.round / 400);
         if (value(to) > 8) need -= 0.1;
@@ -124,6 +128,9 @@ export function chooseAction(v, seat, rng = Math.random) {
   }
   return { type: 'end' };
 }
+
+// with production centres, armies that have no place to go can still become special forces
+const lastBuy = (v, seat) => { for (const what of KINDS) { const [at] = placesFor(v, seat, what); if (at != null) return { type: 'buy', what, [isNaval(what) ? 'z' : 't']: at }; } throw new Error('nothing to do'); };
 
 // Answer to an offer of a truce from player `from`.
 export function answerTruce(v, seat, from, rng = Math.random) {

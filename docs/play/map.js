@@ -414,7 +414,7 @@ function finish({ W, H, counts }, terr, size, name, given = null) {
     for (const i of wave) for (const [dx, dy] of N4) { const j = i + dy * W + dx; if (j >= 0 && j < shore.length && shore[j] < 0) { shore[j] = shore[i]; next.push(j); } }
     wave = next;
   }
-  return { W, H, territories, continents, routes, sea: distanceField(W, H, (i) => terr[i] >= 0), shore, ...(given && { fences }) };
+  return { W, H, cells: terr, territories, continents, routes, sea: distanceField(W, H, (i) => terr[i] >= 0), shore, ...(given && { fences }) };
 }
 
 // --- real maps ---------------------------------------------------------------------------------------

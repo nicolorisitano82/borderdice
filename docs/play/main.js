@@ -4,6 +4,8 @@ import { createChat } from './chat.js';
 import { cleanNick, validNick, NICK_MAX } from './nick.js';
 import { GAME_NAME, RULES } from './text.js';
 import { generateMap, newSeed, cleanSeed, SEED_MAX, clampSize, worldOf, WORLD_KEYS, minSize, PRESETS, SIZE_MAX, continentCount } from './map.js';
+import * as arms from './arms.js';
+import { seasOf } from './seas.js';
 import { symbolOf, setValue, setsIn, winChance, incomeOf, countOf, armiesOf, holdsContinent, missionProgress, activeMission, COLORS, HAND_LIMIT, LIMITS, ROUNDS, pointsIn, pointsOf, isSafe, closingTotal, mapOf, eventsFor, canBuild, roomFor, CENTRE_COST, barred, allied, truceOf, truceBar, canBreak, breakCost, TRUCE_ROUNDS, SHAME_ROUNDS } from './engine.js';
 import { createBoard, PLAYER_COLORS, PLAYER_MARKS } from './board.js';
 import { drawMini, CONTINENT_COLORS } from './mini.js';
@@ -114,7 +116,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.12.0';
+const VERSION = '1.13.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -148,16 +150,16 @@ const sizeText = (seed, size) => (worldOf(seed) ? `${worldName(seed)}: ${t('new.
 // --- new game form -----------------------------------------------------------------------------------
 // what a room or a game is played for, and with which optional rules
 const goalText = (c) => t(c.capitals ? 'new.capitals' : c.missions ? 'new.missions' : 'new.domination');
-const extrasText = (c) => ['fog', 'blocked', 'centres', 'truces'].filter((k) => c[k]).map((k) => t('new.' + k));
+const extrasText = (c) => ['fog', 'blocked', 'centres', 'special', 'truces'].filter((k) => c[k]).map((k) => t('new.' + k));
 // "45 min" or "10 rounds" and how it ends, for a room with a set length
 const lengthText = (c) => (c.limit || c.rounds ? [c.limit ? t('new.min', { n: c.limit }) : t('day.rounds', { n: c.rounds }), t(c.ending === 'dice' ? 'new.endDice' : 'new.endRound')] : []);
 const FORM_KEY = 'borderdice.form';
-const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, truces: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
+const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, special: false, truces: false, title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
 form.seed = newSeed(); if (!worldOf(form.world)) form.world = '';
 const formSeed = () => form.world || form.seed;
 function drawPreview() { if (screen === 'home' && $('preview').clientWidth) drawMini($('preview'), generateMap(formSeed(), form.size, form.blocked)); }
 let previewTimer, behindTimer;
-function mapBehind() { if (screen === 'home') { board.setMap(generateMap(formSeed(), form.size, form.blocked)); board.update(null); } } // the chosen map is also the background
+function mapBehind() { if (screen === 'home') { board.setMap(generateMap(formSeed(), form.size, form.blocked)); board.zones(null); board.update(null); } } // the chosen map is also the background
 function renderForm() {
   document.body.dataset.where = form.where;
   form.size = clampSize(form.size, form.players);
@@ -186,7 +188,7 @@ function renderForm() {
   for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).value = form[k];
   $('endingField').hidden = $('limitNote').hidden = form.limit === '0';
   $('limitNote').textContent = t((form.limit[0] === 'r' ? 'new.r' : 'new.') + (form.ending === 'dice' ? 'diceNote' : 'roundNote'));
-  for (const k of ['fog', 'blocked', 'centres', 'truces']) $(k).checked = form[k];
+  for (const k of ['fog', 'blocked', 'centres', 'special', 'truces']) $(k).checked = form[k];
   if (document.activeElement !== $('title')) $('title').value = form.title;
   $('fill').checked = form.fill; $('public').checked = form.public;
   $('go').textContent = t(form.where === 'online' ? 'new.host' : 'new.start');
@@ -205,9 +207,9 @@ $('seedCopy').onclick = () => copyMap(form.seed, form.size);
 $('title').oninput = (e) => { if (!e.isComposing) setForm({ title: cleanNick(e.target.value) }); };
 $('where').onclick = (e) => { const b = e.target.closest('button'); if (b) setForm({ where: b.dataset.v }); };
 for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).onchange = (e) => setForm({ [k]: e.target.value });
-for (const k of ['fill', 'public', 'fog', 'blocked', 'centres', 'truces']) $(k).onchange = (e) => setForm({ [k]: e.target.checked });
+for (const k of ['fill', 'public', 'fog', 'blocked', 'centres', 'special', 'truces']) $(k).onchange = (e) => setForm({ [k]: e.target.checked });
 $('go').onclick = () => {
-  const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, truces: form.truces && form.players > 2, autoSetup: form.setup === '1', ...(form.limit[0] === 'r' ? { limit: 0, rounds: +form.limit.slice(1) } : { limit: +form.limit, rounds: 0 }), ending: form.ending };
+  const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, special: form.special, truces: form.truces && form.players > 2, autoSetup: form.setup === '1', ...(form.limit[0] === 'r' ? { limit: 0, rounds: +form.limit.slice(1) } : { limit: +form.limit, rounds: 0 }), ending: form.ending };
   if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, title: form.title, max: form.players, clock: +form.clock, fill: form.fill, public: form.public }); }); return; }
   let n = 0;
   startLocal(cfg, form.seats.slice(0, form.players).map((s, i) => ({ ...s, army: i ? s.army : army, name: s.kind === 'human' ? (i === 0 && nick ? nick : t('new.seat', { n: i + 1 })) : `Computer ${++n}` })));
@@ -346,6 +348,7 @@ let sel = {}, amount = 1, qty = 1, sent = false, sentTimer = null, showMission =
 const myTurn = () => G && !G.replay && G.view.me === G.view.turn && G.view.phase !== 'over' && G.view.me != null;
 const nameOf = (i) => { const p = G.view.players[i]; return p.kind === 'neutral' ? t('p.neutral') : p.name; };
 const terr = (i) => { const o = G.map.territories[i]; return o ? placeName(o) : ''; };
+const seaName = (z) => { const o = arms.zonesOf(G.view)[z]; return o ? placeName(o) : ''; };
 const foesOf = (i, v = G.view) => G.map.territories[i].adj.filter((o) => v.owner[o] !== v.turn);
 const friendsOf = (i, v = G.view) => G.map.territories[i].adj.filter((o) => v.owner[o] === v.turn);
 
@@ -355,9 +358,13 @@ function receive(view, ev = [], left = null) {
   const mine = (v) => v && v.me != null && v.turn === v.me && v.phase !== 'over';
   G.view = view; G.deadline = left == null ? 0 : Date.now() + left; G.end = view.limit ? Date.now() + Math.max(0, view.limit * 60000 - (view.played || 0)) : 0; sent = false; clearTimeout(sentTimer);
   if (G.map !== map) { G.map = map; board.setMap(map); }
-  if (view.phase !== 'reinforce' || view.turn !== view.me) building = false;
+  board.zones(view.arms ? seasOf(map) : null);
+  if (view.phase !== 'reinforce' || view.turn !== view.me) building = buying = false;
+  if (typeof buying === 'string' && !arms.placesFor(view, view.me, buying).length) buying = false;
   if (!before || before.turn !== view.turn || before.phase !== view.phase || before.turns !== view.turns) sel = {};
   if (view.pending) { sel = {}; amount = view.pending.max; }
+  else if (sel.zone != null) sel = view.arms && arms.fleetOf(view, view.turn, sel.zone).some(Boolean) ? { zone: sel.zone } : {};
+  else if (sel.fly != null) { if (!arms.canFly(view, view.turn, sel.fly)) sel = {}; }
   else if (sel.from != null && (view.owner[sel.from] !== view.turn || view.armies[sel.from] < 2)) sel = {};
   else if (sel.to != null && view.phase === 'attack' && view.owner[sel.to] === view.turn) sel = {};
   for (const c of picked) if (!view.players[view.me]?.cards?.includes(c)) picked.delete(c);
@@ -371,8 +378,10 @@ const okSeat = (n) => Number.isInteger(n) && n >= 0 && n < G.view.players.length
 function onEvent(e, v) {
   if (!['start', 'time', 'tie'].includes(e.k) && !okSeat(e.p)) return;
   for (const k of ['t', 'from', 'to']) if (k in e && !okTerr(e[k])) return;
-  const color = v.players[e.p]?.color, x = (o = {}) => ({ p: e.p == null ? '' : nameOf(e.p), n: e.n, d: Array.isArray(e.d) ? e.d.slice(0, 2).join(' + ') : '', a: terr(e.from ?? e.t), b: terr(e.to), x: e.la, y: e.ld, q: okSeat(e.q) ? nameOf(e.q) : '', ...o });
-  const key = { turn: 'log.turn', place: 'log.place', trade: 'log.trade', card: 'log.card', move: 'log.move', out: 'log.out', win: 'log.win', gaveUp: 'log.gaveUp', build: 'log.build', took: 'log.took', offer: 'log.offer', refuse: 'log.refuse', truce: 'log.truce', truceEnd: 'log.truceEnd', betray: 'log.betray', start: 'log.start', time: v.ending === 'dice' ? 'log.timeDice' : 'log.time', tie: 'log.tie', noClose: 'log.noClose', close: e.ok ? 'log.closed' : 'log.close' }[e.k] || (e.k === 'battle' ? (e.taken ? 'log.taken' : 'log.battle') : null);
+  for (const k of ['z', 'y']) if (k in e && (!v.arms || !Number.isInteger(e[k]) || !arms.zonesOf(v)[e[k]])) return;
+  if (e.k === 'buy' && !arms.KINDS.includes(e.what)) return;
+  const color = v.players[e.p]?.color, x = (o = {}) => ({ p: e.p == null ? '' : nameOf(e.p), n: e.n, d: Array.isArray(e.d) ? e.d.slice(0, 2).join(' + ') : '', a: terr(e.from ?? e.t), b: terr(e.to), x: e.la, y: e.ld, m: e.m, ...(e.z != null && { z: seaName(e.z), ...(e.y != null && { y: seaName(e.y) }) }), ...(e.k === 'buy' && { u: t('u.1' + e.what) }), q: okSeat(e.q) ? nameOf(e.q) : '', ...o });
+  const key = { turn: 'log.turn', place: 'log.place', trade: 'log.trade', card: 'log.card', move: e.z != null ? 'log.ferry' : 'log.move', buy: e.z != null ? 'log.buySea' : 'log.buyLand', strike: e.z != null ? (e.n ? 'log.strikeSea' : 'log.strikeNone') : 'log.strike', sail: 'log.sail', naval: e.taken ? 'log.navalWon' : e.ld === (Array.isArray(e.d) ? e.d[0] + e.d[1] : -1) ? 'log.navalEven' : 'log.navalLost', ambush: 'log.ambush', out: 'log.out', win: 'log.win', gaveUp: 'log.gaveUp', build: 'log.build', took: 'log.took', offer: 'log.offer', refuse: 'log.refuse', truce: 'log.truce', truceEnd: 'log.truceEnd', betray: 'log.betray', start: 'log.start', time: v.ending === 'dice' ? 'log.timeDice' : 'log.time', tie: 'log.tie', noClose: 'log.noClose', close: e.ok ? 'log.closed' : 'log.close' }[e.k] || (e.k === 'battle' ? (e.z != null ? (e.taken ? 'log.landed' : 'log.landFail') : e.taken ? 'log.taken' : 'log.battle') : null);
   if (e.k === 'out') { e = { ...e, p: e.by, q: e.p }; if (!okSeat(e.p)) return; }
   if (key) { G.log.push({ text: t(key, x({ p: e.p == null ? '' : nameOf(e.p), q: okSeat(e.q) ? nameOf(e.q) : '' })), turn: e.k === 'turn' }); if (G.log.length > 400) G.log.shift(); if (e.k !== 'place') say(G.log.at(-1).text); }
   const count = (n) => (Number.isInteger(n) && n > 0 ? n : 1);
@@ -380,6 +389,10 @@ function onEvent(e, v) {
   if (e.k === 'move' || e.k === 'occupy') board.move(e.from, e.to, count(e.n), color);
   if (e.k === 'battle') { board.battle({ from: e.from, to: e.to, la: +e.la || 0, ld: +e.ld || 0, taken: !!e.taken, men: Array.isArray(e.a) ? e.a.length : 1 }, color, v.players[e.q]?.color); showDice(e); }
   if (e.k === 'build') board.raise(e.t, color);
+  if (e.k === 'buy') { if (e.t != null) board.raise(e.t, color); else board.splash(e.z, 0); }
+  if (e.k === 'strike') { board.fly(e.from, e.to != null ? { t: e.to } : { z: e.z }, +e.n || 0, !!e.down); if (e.down) G.log.push({ text: t('log.down', x()) }); if (e.p === v.me || e.q === v.me) toast(G.log.at(-1).text); }
+  if (e.k === 'sail') board.sail(e.z, e.y, e.n ? 'ship' : 'sub');
+  if (e.k === 'naval' || e.k === 'ambush') { board.splash(e.z, e.k === 'naval' ? (+e.la || 0) + (+e.ld || 0) : +e.n || 0); toast(G.log.at(-1).text, 4500); }
   if (e.k === 'close') showClosing(e);
   if (e.k === 'time' || e.k === 'tie') toast(G.log.at(-1).text);
   if (['truce', 'truceEnd', 'betray'].includes(e.k) || (e.k === 'refuse' && e.q === v.me)) toast(G.log.at(-1).text, 5000);
@@ -414,6 +427,7 @@ function act(a) {
 function pick(i) {
   if (screen !== 'game' || !myTurn() || G.view.pending) return;
   const v = G.view;
+  if (i <= -2) return pickSea(-2 - i);
   if (i < 0) { if (v.phase === 'attack' || v.phase === 'fortify') { sel = {}; render(); } return; }
   if (G.map.territories[i].blocked) return toast(t('err.blocked'));
   const mine = v.owner[i] === v.me;
@@ -421,12 +435,23 @@ function pick(i) {
     if (!mine) return toast(t('err.notYours'));
     if (v.phase === 'reinforce' && v.players[v.me].cards.length >= HAND_LIMIT) return toast(t('err.mustTrade'));
     if (building) { if (!canBuild(v, v.me, i)) return toast(t('err.build')); building = false; return act({ type: 'build', t: i }); }
+    if (typeof buying === 'string') { if (arms.isNaval(buying)) return toast(t('err.port')); if (!arms.canBuy(v, v.me, buying, i)) return toast(t('err.oneUnit')); const what = buying; buying = false; return act({ type: 'buy', what, t: i }); }
     const room = roomFor(v, i);
     if (!room) return toast(t('err.centre'));
     return act({ type: 'place', t: i, n: Math.min(room, qty || room) });
   }
+  if (v.phase === 'attack' && sel.fly != null) {
+    if (mine) sel = {};
+    else { const from = sel.fly; if (!arms.inRange(v, v.me, from).lands.includes(i)) return toast(t(barred(v, v.me, i) ? (isSafe(v, i) ? 'err.safe' : 'err.truce') : 'err.range')); return act({ type: 'strike', from, to: i }); }
+  }
+  if (v.phase === 'attack' && sel.zone != null) { // ships: an enemy coast to land on, or another port to leave from
+    const z = sel.zone, ports = arms.portsOf(v, v.me, z).sort((a, b) => v.armies[b] - v.armies[a]);
+    if (arms.landings(v, v.me, z).includes(i)) { const port = sel.port ?? ports[0]; sel = { zone: z, port, to: i }; amount = Math.min(v.armies[port] - 1, arms.carriers(v, v.me, z) * arms.HOLD); return render(); }
+    if (mine && sel.to != null && ports.includes(i)) { sel = { ...sel, port: i }; return render(); }
+    sel = {};
+  }
   if (v.phase === 'attack') {
-    if (mine) { if (v.armies[i] < 2) toast(t('err.oneArmy')); else sel = sel.from === i ? {} : { from: i }; }
+    if (mine) { if (v.armies[i] < 2 && arms.canFly(v, v.me, i)) sel = { fly: i }; else if (v.armies[i] < 2) toast(t('err.oneArmy')); else sel = sel.from === i ? {} : { from: i }; }
     else if (isSafe(v, i)) toast(t('err.safe'));
     else if (barred(v, v.me, i)) toast(t('err.truce'));
     else if (sel.from == null) { // an enemy first: attack from the strongest neighbour
@@ -437,21 +462,48 @@ function pick(i) {
     else sel = { from: sel.from, to: i };
   } else {
     if (!mine) return toast(t('err.notYours'));
-    if (sel.from != null && sel.from !== i && G.map.territories[sel.from].adj.includes(i)) { sel = { from: sel.from, to: i }; amount = v.armies[sel.from] - 1; }
+    if (sel.from != null && sel.from !== i && movesOf(sel.from).includes(i)) { sel = { from: sel.from, to: i }; amount = mostTo(sel.from, i); }
     else if (v.armies[i] < 2) toast(t('err.oneArmy'));
     else sel = sel.from === i ? {} : { from: i };
   }
   render();
 }
+// where armies can move at the end of a turn: next door, or across a sea with ships of yours
+const movesOf = (i, v = G.view) => [...new Set([...friendsOf(i, v), ...arms.ferries(v, v.turn, i).keys()])];
+const mostTo = (from, to, v = G.view) => Math.min(v.armies[from] - 1, G.map.territories[from].adj.includes(to) ? Infinity : arms.ferries(v, v.turn, from).get(to)?.n || 0);
+// a sea zone was touched
+function pickSea(z) {
+  const v = G.view; if (!v.arms || !arms.zonesOf(v)[z]) return;
+  if (v.phase === 'reinforce' && typeof buying === 'string') {
+    if (!arms.isNaval(buying)) return toast(t('err.oneUnit'));
+    if (v.players[v.me].cards.length >= HAND_LIMIT) return toast(t('err.mustTrade'));
+    if (!arms.canBuy(v, v.me, buying, z)) return toast(t('err.port'));
+    const what = buying; if (v.pool - arms.COST[what] < arms.COST[what]) buying = false; return act({ type: 'buy', what, z });
+  }
+  if (v.phase === 'attack') {
+    if (sel.fly != null) { if (!arms.inRange(v, v.me, sel.fly).zones.includes(z)) return toast(t('err.range')); return act({ type: 'strike', from: sel.fly, z }); }
+    if (sel.zone != null && sel.zone !== z && arms.zonesOf(v)[sel.zone].adj.includes(z) && arms.canSail(v, v.me, sel.zone).some(Boolean)) {
+      if (!arms.roomIn(v, v.me, z)) return toast(t('err.fleet'));
+      sel = { zone: sel.zone, sail: z }; return render();
+    }
+    if (arms.fleetOf(v, v.me, z).some(Boolean)) { sel = sel.zone === z && sel.to == null && sel.sail == null ? {} : { zone: z }; return render(); }
+  }
+  toast(`${seaName(z)}: ${fleetsText(v, z)}`); // just a look
+}
+const fleetText = ([a, b]) => [a && t('sea.ships', { n: a }), b && t('sea.subs', { n: b })].filter(Boolean).join(', ');
+const fleetsText = (v, z) => v.players.flatMap((_, p) => (arms.fleetOf(v, p, z).some(Boolean) ? [`${nameOf(p)} ${fleetText(arms.fleetOf(v, p, z))}`] : [])).join(' · ') || t('sea.empty');
 // with the fog, armies you cannot see are a question mark
 const armiesAt = (v, i) => (v.hidden?.includes(i) ? '?' : String(v.armies[i]));
 const armiesText = (v, seat) => { const n = armiesOf(v, seat); return v.hidden?.some((t) => v.owner[t] === seat) ? (n ? `${n}+` : '?') : String(n); };
-const signsOf = (v, i) => [...(v.capitals?.includes(i) ? [t('tip.capital', { n: nameOf(v.capitals.indexOf(i)) })] : []), ...(v.centres?.includes(i) ? [t('tip.centre')] : [])];
+const signsOf = (v, i) => [...(v.capitals?.includes(i) ? [t('tip.capital', { n: nameOf(v.capitals.indexOf(i)) })] : []), ...(v.centres?.includes(i) ? [t('tip.centre')] : []), ...['tank', 'plane'].filter((k) => v.arms?.[k][i]).map((k) => t('u.' + k))];
+let buying = false; // the special forces: true while choosing, then the kind to place
 let building = false; // the next touch builds a production centre
 function tip(i, e) {
   const box = $('tip');
-  if (i < 0 || screen !== 'game' || !e) { box.hidden = true; return; }
-  const v = G.replay ? G.replay.view : G.view, T = G.map.territories[i], c = G.map.continents[T.continent];
+  if (i === -1 || screen !== 'game' || !e || (i < 0 && !G.view.arms)) { box.hidden = true; return; }
+  const v = G.replay ? G.replay.view : G.view;
+  if (i < 0) { box.replaceChildren(el('b', {}, seaName(-2 - i)), v.arms ? fleetsText(v, -2 - i) : ''); box.hidden = false; box.style.left = Math.min(innerWidth - 250, e.clientX + 16) + 'px'; box.style.top = Math.min(innerHeight - 80, e.clientY + 16) + 'px'; return; }
+  const T = G.map.territories[i], c = G.map.continents[T.continent];
   box.replaceChildren(el('b', {}, placeName(T)), T.blocked ? t('tip.blocked') : `${nameOf(v.owner[i])} · ${armiesAt(v, i)}`, el('br'), `${placeName(c)} (+${c.bonus})`, ...signsOf(v, i).flatMap((x) => [el('br'), x]), ...(v.limit || v.rounds ? [el('br'), t('pt.worth', { n: pointsIn(v, i) })] : []));
   box.hidden = false;
   box.style.left = Math.min(innerWidth - 250, e.clientX + 16) + 'px'; box.style.top = Math.min(innerHeight - 80, e.clientY + 16) + 'px';
@@ -462,11 +514,14 @@ function drawBoard() {
   let targets = null, ui = {};
   if (on) {
     if (v.pending) ui = { from: v.pending.from, to: v.pending.to };
+    else if (typeof buying === 'string') { const at = new Set(arms.placesFor(v, v.me, buying)); ui = arms.isNaval(buying) ? { zones: at, targets: new Set() } : { targets: at }; }
+    else if (sel.fly != null) { const r = arms.inRange(v, v.me, sel.fly); ui = { from: sel.fly, targets: new Set(r.lands), zones: new Set(r.zones) }; }
+    else if (sel.zone != null) { const go = arms.canSail(v, v.me, sel.zone).some(Boolean) && sel.to == null; ui = { zone: sel.zone, from: sel.port, to: sel.to, zones: new Set(sel.sail != null ? [sel.sail] : go ? arms.zonesOf(v)[sel.zone].adj.filter((z) => arms.roomIn(v, v.me, z) > 0) : []), targets: new Set(sel.sail != null ? [] : sel.to != null ? arms.portsOf(v, v.me, sel.zone) : arms.landings(v, v.me, sel.zone)) }; }
     else if (v.phase === 'attack' && sel.from != null) targets = new Set(foesOf(sel.from).filter((o) => !barred(v, v.me, o)));
-    else if (v.phase === 'fortify' && sel.from != null) targets = new Set(friendsOf(sel.from));
+    else if (v.phase === 'fortify' && sel.from != null) targets = new Set(movesOf(sel.from));
     else if (v.phase === 'setup' || v.phase === 'reinforce') targets = new Set(v.owner.flatMap((o, i) => (o === v.me && (building ? canBuild(v, v.me, i) : roomFor(v, i) > 0) ? [i] : [])));
-    else targets = new Set(v.owner.flatMap((o, i) => (o === v.me && v.armies[i] > 1 && (v.phase === 'fortify' ? friendsOf(i) : foesOf(i)).length ? [i] : [])));
-    if (!v.pending) ui = { ...sel, targets };
+    else targets = new Set(v.owner.flatMap((o, i) => (o === v.me && v.armies[i] > 1 && (v.phase === 'fortify' ? movesOf(i) : foesOf(i)).length) || (o === v.me && v.phase === 'attack' && arms.canFly(v, v.me, i)) ? [i] : []));
+    if (targets) ui = { ...sel, targets, ...(v.arms && v.phase === 'attack' && sel.from == null && { zones: new Set(arms.zonesOf(v).flatMap((z) => (arms.fleetOf(v, v.me, z.id).some(Boolean) ? [z.id] : []))) }) };
   }
   if (shownCont != null) ui = { targets: new Set(G.map.continents[shownCont]?.territories) };
   board.update(v, ui);
@@ -597,19 +652,40 @@ function renderBar() {
     text = t('do.occupy', { a: terr(from), b: terr(to) }); acts = [...slider(min, max), btn('b.move', () => act({ type: 'occupy', n: amount }), 'primary')];
   } else if (v.phase === 'setup' || v.phase === 'reinforce') {
     const hand = v.players[v.me].cards.length, sets = canTrade(v) && setsIn(v.players[v.me].cards, v.size, v.owner, v.me).length;
-    text = v.phase === 'reinforce' && hand >= HAND_LIMIT ? t('do.mustTrade', { n: hand }) : building ? t('do.build', { n: CENTRE_COST }) : t(v.centres && v.phase === 'reinforce' ? 'do.placeCentres' : 'do.place', { n: v.pool });
+    text = v.phase === 'reinforce' && hand >= HAND_LIMIT ? t('do.mustTrade', { n: hand }) : buying === true ? t('do.arms', { n: v.pool }) : buying ? t(arms.isNaval(buying) ? 'do.buySea' : 'do.buyLand', { u: t('u.' + buying), n: arms.COST[buying] }) : building ? t('do.build', { n: CENTRE_COST }) : t(v.centres && v.phase === 'reinforce' ? 'do.placeCentres' : 'do.place', { n: v.pool });
     acts = [el('span.note', {}, t('b.qty')), el('div.seg', { role: 'group', 'aria-label': t('b.qty') }, [1, 3, 5, 0].map((n) => el('button', { type: 'button', 'aria-pressed': String(qty === n), onclick: () => { qty = n; render(); } }, n ? String(n) : t('b.allQty')))), el('span.grow')];
-    if (building || v.owner.some((_, i) => canBuild(v, v.me, i))) acts.push(btn(building ? 'b.cancel' : 'b.build', () => { building = !building; render(); }, '', { title: t('new.centresNote') }));
-    if (sets) acts.push(btn('b.trade', () => { picked = new Set(setsIn(v.players[v.me].cards, v.size, v.owner, v.me)[0].cards); showMission = true; if (getComputedStyle($('secret')).display === 'none') openPanel('mission'); render(); }));
+    if (buying) acts = [...(buying === true ? arms.KINDS.map((k) => { const b = btn('u.' + k, () => { buying = k; render(); }, '', { disabled: sent || !arms.placesFor(v, v.me, k).length }); b.append(el('b', {}, ` ${arms.COST[k]}`)); return b; }) : []), el('span.grow'), btn('b.cancel', () => { buying = buying === true ? false : true; render(); }, 'quiet')];
+    else if (!building && v.phase === 'reinforce' && hand < HAND_LIMIT && v.arms && arms.KINDS.some((k) => arms.placesFor(v, v.me, k).length)) acts.push(btn('b.arms', () => { buying = true; render(); }, '', { title: t('new.specialNote') }));
+    if (buying) ; else if (building || v.owner.some((_, i) => canBuild(v, v.me, i))) acts.push(btn(building ? 'b.cancel' : 'b.build', () => { building = !building; render(); }, '', { title: t('new.centresNote') }));
+    if (sets && !buying) acts.push(btn('b.trade', () => { picked = new Set(setsIn(v.players[v.me].cards, v.size, v.owner, v.me)[0].cards); showMission = true; if (getComputedStyle($('secret')).display === 'none') openPanel('mission'); render(); }));
+  } else if (v.phase === 'attack' && sel.fly != null) {
+    text = t('do.fly', { a: terr(sel.fly) }); acts = [el('span.grow'), btn('b.cancel', () => { sel = {}; render(); }, 'quiet')];
+  } else if (v.phase === 'attack' && sel.zone != null) {
+    const z = sel.zone, f = arms.fleetOf(v, v.me, z), [n, m] = arms.canSail(v, v.me, z), stop = btn('b.cancel', () => { sel = sel.to != null || sel.sail != null ? { zone: z } : {}; render(); }, 'quiet');
+    if (sel.to != null) {
+      const most = Math.min(v.armies[sel.port] - 1, arms.carriers(v, v.me, z) * arms.HOLD), say = (k) => t('do.land', { a: terr(sel.port), b: terr(sel.to), n: k, y: armiesAt(v, sel.to), p: v.hidden?.includes(sel.to) ? '?' : Math.min(99, Math.round(winChance(k, v.armies[sel.to]) * 100)) });
+      const [range, out] = slider(1, most), set = range.oninput; range.oninput = () => { set(); bar.querySelector('.say').textContent = say(amount); };
+      const ports = arms.portsOf(v, v.me, z);
+      text = say(amount); acts = [range, out, btn('b.land', () => act({ type: 'land', z, from: sel.port, to: sel.to, n: amount }), 'primary'), ports.length > 1 && el('button', { type: 'button', onclick: () => { sel = { ...sel, port: ports[(ports.indexOf(sel.port) + 1) % ports.length] }; amount = 99; render(); } }, t('b.port', { a: terr(sel.port) })), stop].filter(Boolean);
+    } else if (sel.sail != null) {
+      const y = sel.sail, room = arms.roomIn(v, v.me, y), go = (a, b) => () => act({ type: 'sail', z, to: y, ships: a, subs: b });
+      text = t('do.sail', { a: seaName(z), b: seaName(y) });
+      acts = [n + m <= room && btn('b.sailAll', go(n, m), 'primary'), n > 0 && n + m > 1 && btn('b.sailShip', go(1, 0)), m > 0 && n + m > 1 && btn('b.sailSub', go(0, 1)), stop].filter(Boolean);
+    } else {
+      const foes = v.players.flatMap((p, q) => (q !== v.me && p.alive && !allied(v, v.me, q) && arms.fleetOf(v, q, z)[0] ? [q] : []));
+      text = `${t('do.zone', { z: seaName(z), f: fleetText(f) })} ${t(foes.length ? 'do.zoneBlock' : 'do.zoneGo')}`;
+      acts = [...foes.map((q) => el('button.primary', { type: 'button', disabled: sent, onclick: () => act({ type: 'naval', z, q }) }, t('b.naval', { p: nameOf(q), n: Math.min(99, Math.round(arms.navalChance(f, arms.fleetOf(v, q, z)) * 100)) }))), el('span.grow'), stop];
+    }
   } else if (v.phase === 'attack') {
     if (sel.to != null) {
       const x = v.armies[sel.from], y = v.armies[sel.to];
-      text = t('do.ready', { a: terr(sel.from), b: terr(sel.to), x, y, p: Math.min(99, Math.round(winChance(x - 1, y) * 100)) });
+      text = t('do.ready', { a: terr(sel.from), b: terr(sel.to), x, y, p: Math.min(99, Math.round(winChance(x - 1, y, arms.hasTank(v, sel.from)) * 100)) });
       acts = [btn('b.attack', () => act({ type: 'attack', ...sel }), 'primary'), btn('b.all', () => act({ type: 'attack', ...sel, all: true }), '', { title: t('b.allTip') }), btn('b.cancel', () => { sel = {}; render(); }, 'quiet')];
     } else text = sel.from != null ? t('do.target', { a: terr(sel.from) }) : t('do.attack');
+    if (sel.to == null && sel.from != null && arms.canFly(v, v.me, sel.from)) acts.push(btn('b.fly', () => { sel = { fly: sel.from }; render(); }));
     if (sel.to == null) acts.push(el('span.grow'), btn('b.toFortify', () => act({ type: 'endAttack' })), btn('b.end', () => act({ type: 'end' })));
   } else {
-    if (sel.to != null) { text = t('do.fortN', { a: terr(sel.from), b: terr(sel.to) }); acts = [...slider(1, v.armies[sel.from] - 1), btn('b.move', () => act({ type: 'fortify', ...sel, n: amount }), 'primary'), btn('b.cancel', () => { sel = {}; render(); }, 'quiet')]; }
+    if (sel.to != null) { text = t('do.fortN', { a: terr(sel.from), b: terr(sel.to) }); acts = [...slider(1, mostTo(sel.from, sel.to)), btn('b.move', () => act({ type: 'fortify', ...sel, n: amount }), 'primary'), btn('b.cancel', () => { sel = {}; render(); }, 'quiet')]; }
     else { text = sel.from != null ? t('do.fortTo', { a: terr(sel.from) }) : t('do.fortify'); acts = [el('span.grow'), btn('b.end', () => act({ type: 'end' }), 'primary')]; }
   }
   const order = ['reinforce', 'attack', 'fortify'], at = order.indexOf(v.phase);
@@ -620,7 +696,7 @@ function renderBar() {
 }
 document.addEventListener('keydown', (e) => {
   if (screen !== 'game' || dlg.open || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-  if (e.key === 'Escape') { sel = {}; render(); }
+  if (e.key === 'Escape') { sel = {}; buying = building = false; render(); }
   if (e.key === 'Enter' && !e.target.closest('button')) $('bar').querySelector('button.primary')?.click();
 });
 
@@ -644,7 +720,7 @@ function openPanel(kind) {
   if (kind === 'stats') openDialog('stats', [head(t('pan.stats')), statsTable(v)], { wide: true });
   if (kind === 'log') openDialog('log', [head(t('pan.log')), el('ul.loglist', {}, G.log.slice(-150).reverse().map((l) => el(`li${l.turn ? '.t' : ''}`, {}, l.text)))]);
   if (kind === 'cont') openDialog('cont', [head(t('pan.cont')), el('div', { style: 'display:grid;gap:6px' }, contRows(v))]);
-  if (kind === 'list') openDialog('list', [head(t('pan.list')), el('p.note', {}, t('a.listHelp')), ...G.map.continents.map((c) => el('div', {}, el('h3', {}, `${placeName(c)} (+${c.bonus})`), el('div.terrs', {}, c.territories.map((i) => el('button', { type: 'button', 'aria-label': t('a.terr', { n: terr(i), c: placeName(c), p: nameOf(v.owner[i]), a: armiesAt(v, i) }) + signsOf(v, i).map((x) => ', ' + x).join(''), onclick: () => { closeDialog(); pick(i); $('bar').querySelector('button')?.focus(); } }, mark(v.players[v.owner[i]]), terr(i), ...signsOf(v, i).map((x) => el('small', {}, x)), el('b', {}, armiesAt(v, i))))))) ], { wide: true });
+  if (kind === 'list') openDialog('list', [head(t('pan.list')), el('p.note', {}, t('a.listHelp')), ...G.map.continents.map((c) => el('div', {}, el('h3', {}, `${placeName(c)} (+${c.bonus})`), el('div.terrs', {}, c.territories.map((i) => el('button', { type: 'button', 'aria-label': t('a.terr', { n: terr(i), c: placeName(c), p: nameOf(v.owner[i]), a: armiesAt(v, i) }) + signsOf(v, i).map((x) => ', ' + x).join(''), onclick: () => { closeDialog(); pick(i); $('bar').querySelector('button')?.focus(); } }, mark(v.players[v.owner[i]]), terr(i), ...signsOf(v, i).map((x) => el('small', {}, x)), el('b', {}, armiesAt(v, i))))))), ...(v.arms ? [el('div', {}, el('h3', {}, t('sea.title')), el('div.terrs', {}, arms.zonesOf(v).map((z) => el('button', { type: 'button', onclick: () => { closeDialog(); pick(-2 - z.id); $('bar').querySelector('button')?.focus(); } }, el('span', {}, placeName(z), el('small', {}, ` ${fleetsText(v, z.id)}`))))))] : []) ], { wide: true });
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) openPanel(b.dataset.open); });
 function setHc(on) { document.body.classList.toggle('hc', on); store.set('borderdice.hc', on); }
@@ -721,7 +797,7 @@ function startReplay() {
 }
 function frameAt(k) {
   const f = G.view.frames[k];
-  G.replay = { view: { ...G.view, turn: f.p, me: null, phase: 'attack', centres: null, truces: null, owner: f.b.map((x) => Math.floor(x / 1000)), armies: f.b.map((x) => x % 1000) } };
+  G.replay = { view: { ...G.view, turn: f.p, me: null, phase: 'attack', centres: null, truces: null, arms: null, owner: f.b.map((x) => Math.floor(x / 1000)), armies: f.b.map((x) => x % 1000) } };
   for (const [i, p] of (G.replay.view.players = G.view.players.map((x) => ({ ...x }))).entries()) { p.alive = G.replay.view.owner.includes(i); p.hand = 0; }
   $('rpAt').value = k; $('rpText').textContent = t('rp.turn', { a: k + 1, b: G.view.frames.length, n: nameOf(f.p) });
   render();
