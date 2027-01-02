@@ -6,19 +6,21 @@ import { chooseAction, autoAction, answerTruce } from './ai.js';
 
 const PACE = { setup: 140, place: 420, attack: 900, other: 520 };
 
-// onChange(events) is called after every action; isAway(seat) says that a human is not connected.
-export function createTable({ onChange = () => {}, isAway = () => false } = {}) {
+// onChange(events) is called after every action; isAway(seat) says that a human is not connected
+// and the computer moves for them; isAwaited(seat), that everything stops on their turn until they are back.
+export function createTable({ onChange = () => {}, isAway = () => false, isAwaited = () => false } = {}) {
   let day = null; // the challenge of the day has its own dice, the same for everybody
   const dice = (what) => (day ? dailyDice(day, s ? s.seq : 'start', what) : undefined);
   let s = null, timer = null, clock = 0, deadline = 0, turnKey = '', paused = false, rest = null, closed = false, since = Date.now();
 
   // time played: not while paused, nor while the computer sleeps
-  function count() { const n = Date.now(); if (s && !paused && s.phase !== 'over') s.played = (s.played || 0) + Math.min(90000, n - since); since = n; }
+  function count() { const n = Date.now(); if (s && !paused && !awaited() && s.phase !== 'over') s.played = (s.played || 0) + Math.min(90000, n - since); since = n; }
   const ticker = setInterval(count, 5000);
 
   // in the initial placement each group of three armies is a turn of its own
   const keyOf = () => (s.phase === 'setup' ? `setup/${s.turn}/${s.players[s.turn].left}` : `turn/${s.turns}`);
   const byComputer = () => s.players[s.turn].kind === 'computer' || isAway(s.turn);
+  const awaited = () => s.players[s.turn].kind === 'human' && isAwaited(s.turn);
   const late = () => !!deadline && Date.now() >= deadline;
 
   function changed(ev) {
@@ -26,7 +28,7 @@ export function createTable({ onChange = () => {}, isAway = () => false } = {}) 
     if (s.phase === 'over') deadline = 0;
     else if (s.phase !== 'setup' || s.pool === Math.min(3, s.players[s.turn].left)) {
       const k = keyOf();
-      if (k !== turnKey) { turnKey = k; deadline = clock && s.players[s.turn].kind === 'human' ? Date.now() + clock * 1000 : 0; }
+      if (k !== turnKey) { turnKey = k; rest = null; deadline = clock && s.players[s.turn].kind === 'human' ? Date.now() + clock * 1000 : 0; }
     }
     onChange(ev);
     schedule();
@@ -45,11 +47,13 @@ export function createTable({ onChange = () => {}, isAway = () => false } = {}) 
   function schedule() {
     clearTimeout(timer);
     if (closed || paused || !s || s.phase === 'over') return;
+    if (awaited()) { if (deadline && rest == null) rest = Math.max(0, deadline - Date.now()); return; } // the turn clock stops too
+    if (rest != null) { deadline = Date.now() + rest; rest = null; }
     const auto = byComputer(), due = late();
     if (!auto && !due) { if (deadline) timer = setTimeout(schedule, Math.max(50, deadline - Date.now())); return; }
     const pace = s.phase === 'setup' ? PACE.setup : due ? 150 : s.phase === 'attack' ? PACE.attack : s.phase === 'reinforce' ? PACE.place : PACE.other;
     timer = setTimeout(() => {
-      if (closed || paused || s.phase === 'over' || !(byComputer() || late())) return schedule(); // somebody came back meanwhile
+      if (closed || paused || s.phase === 'over' || awaited() || !(byComputer() || late())) return schedule(); // somebody came back meanwhile
       const seat = s.turn, view = viewFor(s, seat);
       let ev;
       count();
@@ -73,11 +77,11 @@ export function createTable({ onChange = () => {}, isAway = () => false } = {}) 
     rename(seat, name) { if (s?.players[seat]) s.players[seat].name = name; },
     pause(on) { // the turn clock waits too
       count();
-      if (on && !paused && deadline) rest = Math.max(0, deadline - Date.now());
+      if (on && !paused && deadline && rest == null) rest = Math.max(0, deadline - Date.now());
       if (!on && rest != null) { deadline = Date.now() + rest; rest = null; }
       paused = on; changed([]);
     },
-    wake: schedule,
+    wake() { count(); schedule(); },
     close() { closed = true; clearTimeout(timer); clearTimeout(thinking); clearInterval(ticker); },
   };
 }

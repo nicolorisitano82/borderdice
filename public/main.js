@@ -117,7 +117,7 @@ function renderMusic() {
   b.innerHTML = `${NOTE}${sound.on ? '' : '<path d="M3 3l18 18"/>'}</svg>`; b.title = name; b.setAttribute('aria-label', name); b.classList.toggle('off', !sound.on);
   $('musicOn').checked = sound.on; $('musicVol').value = sound.vol; $('musicPct').textContent = `${sound.vol}%`;
 }
-const VERSION = '1.17.0';
+const VERSION = '1.18.0';
 let stateTimer = 0; // version and state of the sound, to understand problems on other people's devices
 const musicState = () => { $('musicState').textContent = `${VERSION} · ${music.state.text}`; };
 $('musicPop').addEventListener('toggle', (e) => { clearInterval(stateTimer); if (e.newState === 'open') { musicState(); stateTimer = setInterval(musicState, 300); } });
@@ -151,11 +151,11 @@ const sizeText = (seed, size) => (worldOf(seed) ? `${worldName(seed)}: ${t('new.
 // --- new game form -----------------------------------------------------------------------------------
 // what a room or a game is played for, and with which optional rules
 const goalText = (c) => t(c.capitals ? 'new.capitals' : c.missions ? 'new.missions' : 'new.domination');
-const extrasText = (c) => ['fog', 'blocked', 'centres', 'special', 'truces'].filter((k) => c[k]).map((k) => t('new.' + k));
+const extrasText = (c) => ['fog', 'blocked', 'centres', 'special', 'truces'].filter((k) => c[k]).map((k) => t('new.' + k)).concat(c.wait ? t('new.waitTag') : []);
 // "45 min" or "10 rounds" and how it ends, for a room with a set length
 const lengthText = (c) => (c.limit || c.rounds ? [c.limit ? t('new.min', { n: c.limit }) : t('day.rounds', { n: c.rounds }), t(c.ending === 'dice' ? 'new.endDice' : 'new.endRound')] : []);
 const FORM_KEY = 'borderdice.form';
-const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, special: false, truces: false, style: 'classic', title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
+const form = { where: 'online', size: 42, world: '', seed: newSeed(), players: 3, goal: '1', setup: '0', clock: '120', absent: 'computer', limit: '0', ending: 'round', fog: false, blocked: false, centres: false, special: false, truces: false, style: 'classic', title: '', fill: true, public: true, seats: COLORS.map((_, i) => ({ kind: i ? 'computer' : 'human', level: 3, style: ['balanced', 'aggressive', 'cautious'][i % 3] })), ...store.get(FORM_KEY) };
 form.seed = newSeed(); if (!worldOf(form.world)) form.world = ''; if (!STYLES.includes(form.style)) form.style = 'classic';
 const formSeed = () => form.world || form.seed;
 function drawPreview() { if (screen === 'home' && $('preview').clientWidth) drawMini($('preview'), generateMap(formSeed(), form.size, form.blocked), form.style); }
@@ -190,11 +190,12 @@ function renderForm() {
   $('neutralNote').hidden = form.players !== 2;
   $('clock').replaceChildren(...[0, 60, 90, 120, 180].map((n) => el('option', { value: n }, n ? t('new.sec', { n }) : t('new.noClock'))));
   $('limit').replaceChildren(el('option', { value: '0' }, t('new.noLimit')), el('optgroup', { label: t('new.byRounds') }, ROUNDS.map((n) => el('option', { value: `r${n}` }, t('day.rounds', { n })))), el('optgroup', { label: t('new.byTime') }, LIMITS.filter(Boolean).map((n) => el('option', { value: n }, t('new.min', { n })))));
-  for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).value = form[k];
+  for (const k of ['goal', 'setup', 'clock', 'absent', 'limit', 'ending']) $(k).value = form[k];
   $('endingField').hidden = $('limitNote').hidden = form.limit === '0';
   $('limitNote').textContent = t((form.limit[0] === 'r' ? 'new.r' : 'new.') + (form.ending === 'dice' ? 'diceNote' : 'roundNote'));
   for (const k of ['fog', 'blocked', 'centres', 'special', 'truces']) $(k).checked = form[k];
   if (document.activeElement !== $('title')) $('title').value = form.title;
+  $('absentNote').textContent = t(form.absent === 'wait' ? 'new.waitNote' : 'new.subNote');
   $('fill').checked = form.fill; $('public').checked = form.public;
   $('go').textContent = t(form.where === 'online' ? 'new.host' : 'new.start');
   clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 60);
@@ -214,11 +215,11 @@ $('seed').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 $('seedCopy').onclick = () => copyMap(form.seed, form.size);
 $('title').oninput = (e) => { if (!e.isComposing) setForm({ title: cleanNick(e.target.value) }); };
 $('where').onclick = (e) => { const b = e.target.closest('button'); if (b) setForm({ where: b.dataset.v }); };
-for (const k of ['goal', 'setup', 'clock', 'limit', 'ending']) $(k).onchange = (e) => setForm({ [k]: e.target.value });
+for (const k of ['goal', 'setup', 'clock', 'absent', 'limit', 'ending']) $(k).onchange = (e) => setForm({ [k]: e.target.value });
 for (const k of ['fill', 'public', 'fog', 'blocked', 'centres', 'special', 'truces']) $(k).onchange = (e) => setForm({ [k]: e.target.checked });
 $('go').onclick = () => {
   const cfg = { seed: formSeed(), size: worldOf(form.world)?.names.length ?? form.size, missions: form.goal === '1', capitals: form.goal === '2', fog: form.fog, blocked: form.blocked, centres: form.centres, special: form.special, truces: form.truces && form.players > 2, autoSetup: form.setup === '1', ...(form.limit[0] === 'r' ? { limit: 0, rounds: +form.limit.slice(1) } : { limit: +form.limit, rounds: 0 }), ending: form.ending };
-  if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, title: form.title, max: form.players, clock: +form.clock, fill: form.fill, public: form.public }); }); return; }
+  if (form.where === 'online') { if (!net) return toast(t('net.unavailable')); withNick(() => { askNotify(); net.host({ ...cfg, title: form.title, max: form.players, clock: +form.clock, fill: form.fill, public: form.public, wait: form.absent === 'wait' }); }); return; }
   let n = 0;
   startLocal(cfg, form.seats.slice(0, form.players).map((s, i) => ({ ...s, army: i ? s.army : army, name: s.kind === 'human' ? (i === 0 && nick ? nick : t('new.seat', { n: i + 1 })) : `Computer ${++n}` })));
 };
@@ -384,10 +385,10 @@ function renderWait() {
     return el('li.seat', {}, i === room.you && !again ? armyBtn(COLORS[i], s.army, s.name, () => askArmy(COLORS[i], s.army, new Map(room.seats.flatMap((x, j) => (x.army && j !== i ? [[x.army, x.name]] : []))), (a) => { setArmy(a); net.army(a); }, false)) : mark({ color: COLORS[i], army: s.army }), el('span.nm', {}, s.name, tags && el('small', {}, ` ${tags}`)), i === room.you && !again && el('button', { type: 'button', onclick: askRoomNick }, t('nick.edit')), host && !again && i > 0 && el('button', { type: 'button', 'aria-label': t('wait.kick', { n: s.name }), title: t('wait.kick', { n: s.name }), onclick: () => net.kick(i) }, '×'));
   }));
   const guests = room.seats.filter((s, i) => i && s.kind === 'human'), absent = again ? guests.filter((s) => !s.on).map((s) => s.name) : [];
-  const enough = again ? !guests.length || absent.length < guests.length : room.seats.length > 1 || c.fill;
+  const enough = again ? (c.wait ? !absent.length : !guests.length || absent.length < guests.length) : room.seats.length > 1 || c.fill;
   if (again) $('waitStart').textContent = absent.length && enough ? t('ps.goWithout', { n: absent.join(', ') }) : t('ps.go');
   $('waitStart').disabled = !enough;
-  $('waitStatus').textContent = [room.lost ? t('net.lost') : again && host ? (absent.length ? t(enough ? 'ps.someMissing' : 'ps.needOne', { n: absent.join(', ') }) : t('ps.allHere')) : host ? (enough ? '' : t('wait.need')) : room.you == null ? t('wait.watching') : t('wait.host', { n: room.seats[0].name }), room.watchers ? t('wait.watchers', { n: room.watchers }) : ''].filter(Boolean).join(' ');
+  $('waitStatus').textContent = [room.lost ? t('net.lost') : again && host ? (absent.length ? t(enough ? 'ps.someMissing' : c.wait ? 'ps.needAll' : 'ps.needOne', { n: absent.join(', ') }) : t('ps.allHere')) : host ? (enough ? '' : t('wait.need')) : room.you == null ? t('wait.watching') : t('wait.host', { n: room.seats[0].name }), room.watchers ? t('wait.watchers', { n: room.watchers }) : ''].filter(Boolean).join(' ');
   const url = inviteUrl(), text = t('share.msg', { g: GAME_NAME, t: c.size, c: roomName(c, net.code) });
   const to = socials(text, url);
   for (const a of document.querySelectorAll('[data-sh]')) Object.assign(a, { href: to[a.dataset.sh], target: '_blank', rel: 'noopener noreferrer' });
@@ -640,10 +641,11 @@ function tickGame() {
   e.classList.toggle('last', text !== 'pt.left');
   e.replaceChildren(el('b', {}, t(text, { n: text === 'pt.rounds' ? v.round : total, m: v.rounds, t: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })));
 }
+const awaited = () => G?.mode === 'net' && !!room?.cfg.wait && room.seats[G.view.turn]?.kind === 'human' && !room.seats[G.view.turn].on; // the turn of somebody who is not connected, in a room that waits
 function tickClock() {
   tickGame();
   const e = $('time'); if (!e || !G) return;
-  if (!G.deadline || G.replay) { e.textContent = ''; return; }
+  if (!G.deadline || G.replay || awaited()) { e.textContent = ''; return; }
   const s = Math.max(0, Math.ceil((G.deadline - Date.now()) / 1000));
   e.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; e.classList.toggle('low', s <= 15);
 }
@@ -707,7 +709,7 @@ function renderBar() {
   if (v.phase === 'over') { text = overTitle(v); acts = [btn('over.back', showResult, 'primary', { disabled: false })]; }
   else if (G.daily) { text = dailyText(G.daily); acts = [btn('over.back', showResult, 'primary', { disabled: false })]; }
   else if (!on) {
-    text = room?.lost && G.mode === 'net' ? t('net.lost') : t('do.waitPh', { n: name, p: t('ph.' + v.phase) });
+    text = room?.lost && G.mode === 'net' ? t('net.lost') : awaited() ? t('do.awaited', { n: name }) : t('do.waitPh', { n: name, p: t('ph.' + v.phase) });
     if (G.mode === 'local' && v.players.every((p) => p.kind !== 'human')) acts = [btn(table.paused ? 'b.resume' : 'b.pause', () => { table.pause(!table.paused); }, '', { disabled: false })];
   } else if (v.pending) {
     const { from, to, min, max } = v.pending;

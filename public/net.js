@@ -47,12 +47,12 @@ const goodSize = (c) => (worldOf(c.seed) ? c.size === sizeFor(c.seed) : within(c
 // what a public room says about itself in the lobby
 function readInfo(c) {
   if (!validSeed(c.seed) || !goodSize(c) || !within(c.max, 2, MAX_PLAYERS) || !within(c.n, 1, MAX_PLAYERS)) return null;
-  return { seed: c.seed, size: c.size, max: c.max, n: Math.min(c.n, c.max), missions: c.missions !== false, clock: CLOCKS.includes(c.clock) ? c.clock : 0, limit: LIMITS.includes(c.limit) ? c.limit : 0, rounds: !c.limit && ROUNDS.includes(c.rounds) ? c.rounds : 0, ending: c.ending === 'dice' ? 'dice' : 'round', capitals: c.capitals === true, fog: c.fog === true, blocked: c.blocked === true, centres: c.centres === true, special: c.special === true, truces: c.truces === true, title: cleanNick(c.title), fill: c.fill === true };
+  return { seed: c.seed, size: c.size, max: c.max, n: Math.min(c.n, c.max), missions: c.missions !== false, clock: CLOCKS.includes(c.clock) ? c.clock : 0, limit: LIMITS.includes(c.limit) ? c.limit : 0, rounds: !c.limit && ROUNDS.includes(c.rounds) ? c.rounds : 0, ending: c.ending === 'dice' ? 'dice' : 'round', capitals: c.capitals === true, fog: c.fog === true, blocked: c.blocked === true, centres: c.centres === true, special: c.special === true, truces: c.truces === true, title: cleanNick(c.title), fill: c.fill === true, ...(c.wait === true && { wait: true }) }; // only when chosen: files of games paused before it existed keep their hash
 }
 // a room's settings as sent by its host
 function readCfg(c) {
   const i = c && readInfo({ ...c, n: 1 });
-  return i && { seed: i.seed, size: i.size, max: i.max, missions: i.missions, clock: i.clock, limit: i.limit, rounds: i.rounds, ending: i.ending, capitals: i.capitals, fog: i.fog, blocked: i.blocked, centres: i.centres, special: i.special, truces: i.truces, title: i.title, fill: i.fill, autoSetup: c.autoSetup === true, public: c.public === true };
+  return i && { seed: i.seed, size: i.size, max: i.max, missions: i.missions, clock: i.clock, limit: i.limit, rounds: i.rounds, ending: i.ending, capitals: i.capitals, fog: i.fog, blocked: i.blocked, centres: i.centres, special: i.special, truces: i.truces, title: i.title, fill: i.fill, autoSetup: c.autoSetup === true, public: c.public === true, ...(i.wait && { wait: true }) };
 }
 // the settings and the players written in a pause file, cleaned in place
 function cleanPause(f) {
@@ -121,7 +121,7 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
   function announce() {
     if (role !== 'host') return;
     const humans = seats.length || 1;
-    lobby.announce({ code, lang: getLang(), name: seats[0].name, live: started, seed: cfg.seed, size: cfg.size, max: cfg.max, n: humans, missions: cfg.missions, clock: cfg.clock, limit: cfg.limit, rounds: cfg.rounds || undefined, ending: cfg.ending, capitals: cfg.capitals, fog: cfg.fog, blocked: cfg.blocked, centres: cfg.centres, special: cfg.special, truces: cfg.truces, title: cfg.title || undefined, fill: cfg.fill }).catch(() => {});
+    lobby.announce({ code, lang: getLang(), name: seats[0].name, live: started, seed: cfg.seed, size: cfg.size, max: cfg.max, n: humans, missions: cfg.missions, clock: cfg.clock, limit: cfg.limit, rounds: cfg.rounds || undefined, ending: cfg.ending, capitals: cfg.capitals, fog: cfg.fog, blocked: cfg.blocked, centres: cfg.centres, special: cfg.special, truces: cfg.truces, title: cfg.title || undefined, fill: cfg.fill, wait: cfg.wait || undefined }).catch(() => {});
   }
   function tellGame(ev = [], only = null) {
     const left = table.left();
@@ -137,7 +137,7 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
     }, 300);
   }
   const forget = () => { clearTimeout(saveTimer); try { localStorage.removeItem(ROOM_KEY); } catch {} };
-  const newTable = () => createTable({ onChange: (ev) => tellGame(ev), isAway: (k) => !!seats[k]?.away });
+  const newTable = () => createTable({ onChange: (ev) => tellGame(ev), isAway: (k) => !!seats[k]?.away, isAwaited: (k) => !!cfg.wait && seats[k]?.kind === 'human' && !seats[k].id });
 
   function hostMessage(d, id) {
     const k = seatOf(id);
@@ -157,8 +157,7 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
           on.notice('net.joined', { n: seats.at(-1).name });
         } else watchers.add(id);
         tellRoom();
-        if (started) { tellGame([], id); table.wake(); }
-        if (asking) tellPause(id);
+        backIn(id);
         return;
       }
       case 'claim': return void claim(d, id);
@@ -189,6 +188,11 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
         return;
       case 'chat': case 'react': if (k > 0) on.chat(d, { id, name: seats[k].name }); return;
     }
+  }
+  function backIn(id) { // what a person who has just come (back) needs; the others too, if they were waiting for them
+    if (!started) return;
+    table.wake(); tellGame([], cfg.wait ? null : id);
+    if (asking) tellPause(id);
   }
   function setArmy(k, a) {
     if (started || back || !isArmy(a) || seats[k].army === a) return;
@@ -246,11 +250,12 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
     Object.assign(s, { id, away: false, token: typeof d.token === 'string' && /^[A-Z2-9]{24}$/.test(d.token) ? d.token : null });
     on.notice('net.back', { n: s.name });
     tellRoom();
-    if (started) { tellGame([], id); table.wake(); if (asking) tellPause(id); }
+    backIn(id);
   }
   async function startResumed() {
     const b = back;
     if (!b.key && !b.file.key) return on.error('ps.needOne');
+    if (cfg.wait && seats.some((s) => s.kind === 'human' && !s.id)) return on.error('ps.needAll');
     if (b.busy) return; b.busy = true;
     let state;
     try { state = await openGame(b.file, b.key); } catch (e) { console.error(e); b.busy = false; return on.error('ps.bad'); }
@@ -276,6 +281,7 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
       away.delete(k);
       if (s.id || seats[k] !== s) return;
       if (!started) return removeSeat(k, 'net.leftFor');
+      if (cfg.wait) return on.notice('net.awaited', { n: s.name });
       s.away = true; on.notice('net.away', { n: s.name }); tellRoom(); table.wake();
     }, AWAY_MS));
   }
@@ -355,7 +361,7 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
       if (role === 'host') {
         if (watchers.delete(id)) return tellRoom();
         const k = seatOf(id);
-        if (k > 0) { seats[k].id = null; dropLater(k); tellRoom(); }
+        if (k > 0) { seats[k].id = null; dropLater(k); tellRoom(); if (started && cfg.wait) { table.wake(); tellGame([]); } }
       } else if (id === host) { if (next) return endPaused(); on.pausing(null); host = null; on.room(info && { ...info, lost: true }); } // wait: the host may reopen the room
     };
   }
@@ -369,7 +375,7 @@ export function createNet({ on, getNick, getArmy = () => '', getLang }) {
     for (const s of seats) if (!isArmy(s.army)) { s.army = null; s.army = freeArmy(s === seats[0] ? getArmy() : ''); }
     listen(false);
     open(saved?.code || randomCode(8));
-    if (saved?.state) { started = true; seats.forEach((s, i) => { if (i && s.kind === 'human') s.away = true; }); table = newTable(); }
+    if (saved?.state) { started = true; seats.forEach((s, i) => { if (i && s.kind === 'human') s.away = !c.wait; }); table = newTable(); }
     else seats.forEach((s, i) => { if (i && s.kind === 'human') dropLater(i); });
     tellRoom();
     if (table) table.restore(saved.state, cfg);
